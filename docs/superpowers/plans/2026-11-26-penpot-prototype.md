@@ -39,9 +39,11 @@
 - [x] Apply the blue-accented palette and theme control across the remaining boards. Check the default state and Light override in rendered Discover boards.
 - [x] Export the editable file for Git history with Penpot's native archive writer. Verify the archive manifest, revision 13, 37 boards, and the links for theme switching, updates, file inspection, audit, and both cross-scope installs. [Native Penpot file format](https://help.penpot.app/user-guide/export-import/penpot-file-format/)
 
-## Remaining prototype flows
+## Full v1 prototype
 
-- [ ] Add Installed scope filters, update inspection, and removal.
-- [ ] Add live repository bookmarks, collections, batch preview, name collisions, and retry after partial failure.
-- [ ] Add recommendation filters and the skill and tool detail paths.
-- [ ] Add a narrow editor group, light-theme review, and the no-workspace, multi-root, loading, empty, and failure states.
+- [x] Add Installed scope and agent filters, local file inspection, update previews with file changes, and removal confirmations for each scope.
+- [x] Add repository lookup, favorites, live repository bookmarks, collection editing, and batch previews with name collisions and retry after partial failure.
+- [x] Add recommendation filters and the detail paths for a sample skill and the OpenSpec and Plannotator tools.
+- [x] Show the VS Code toolbar action and Command Palette command, a narrow editor layout, a light-theme install review, and copy-command feedback.
+- [x] Show the no-workspace and multi-root cases, loading and empty views, and recovery paths for catalog, repository, update-preview, and lockfile failures.
+- [x] Replace the tracked native export with Penpot revision 24. Verify the archive contains 110 editable boards and 20 named flows, all internal destinations resolve, and 96 checked interactions reach the expected destinations. The prototype uses sample data and simulates CLI results and clipboard feedback.
