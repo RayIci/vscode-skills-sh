@@ -1,0 +1,26 @@
+[
+  {
+    "id": "test-design-skill",
+    "title": "Impeccable",
+    "description": "Design and refine product interfaces.",
+    "category": "Design",
+    "kind": "skill",
+    "skill": { "sourceId": "pbakaus/impeccable", "source": "https://github.com/pbakaus/impeccable.git", "name": "impeccable" }
+  },
+  {
+    "id": "test-openspec-tool",
+    "title": "OpenSpec",
+    "description": "Track plans and requirements in project specs.",
+    "category": "Planning",
+    "kind": "tool",
+    "url": "https://openspec.dev/docs/installation"
+  },
+  {
+    "id": "test-plannotator-tool",
+    "title": "Plannotator",
+    "description": "Annotate an agent’s plan and return feedback.",
+    "category": "Review",
+    "kind": "tool",
+    "url": "https://docs.plannotator.ai/"
+  }
+]

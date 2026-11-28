@@ -1,0 +1,26 @@
+# Skills Manager v1 build and verification
+
+Use Bun to install project dependencies. Skill management runs the packaged Skills CLI 1.9.1 with Git and Node.js 22.20.0 or newer. The extension targets local desktop VS Code starting at 1.105.
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun run test
+bun run test:webview
+bun run test:extension
+bun run package
+```
+
+The package command writes `dist/skills-manager-0.1.0.vsix`. Use **Extensions: Install from VSIX** in desktop VS Code, or run `code --install-extension dist/skills-manager-0.1.0.vsix`. Open the full-page manager with **Skills: Open Manager** or the editor toolbar action.
+
+The webview tests need Playwright Chromium. The desktop integration tests use disposable VS Code user and extension directories. On headless Linux, start them under an X11 virtual display. Set `SKILLS_VSCODE_TEST_VERSION` to test another desktop release.
+
+## Release exercises
+
+- Open from both VS Code entry points. Use keyboard navigation through the four tabs and switch the current editor theme, including a high-contrast mode. Check the explicit light and dark overrides and a narrow editor group.
+- Search Skills.sh and inspect the summary, install counts, stars, audit, and files. Paste a compatible repository and verify listing and installing still work if catalog lookup fails.
+- Install a fixture skill into a chosen workspace for named agents. Confirm the same entry appears in Skills CLI inventory and `skills-lock.json`.
+- Install the same skill globally and in the workspace in both orders. Update one from a new fixture commit and remove a reviewed copy. Confirm the other copy and its lock entry remain.
+- Save favorites and a live repository. Reopen the editor and preview a collection that contains both. Check duplicate entries, two sources for the same name, and retry of a failed item in its original destination.
+- Verify the recommendation empty state with the bundled v1 catalog and both entry types with fixtures.
+- Inspect the VSIX for the packaged CLI and its production dependencies. Install into a temporary desktop profile. Smoke-test Git credentials with an authorized private repository if one is available.
