@@ -23,6 +23,23 @@ When you start debugging from a WSL window, Skills Manager runs in the WSL works
 
 The webview tests need Playwright Chromium. The desktop integration tests use disposable VS Code user and extension directories. On headless Linux, start them under an X11 virtual display. Set `SKILLS_VSCODE_TEST_VERSION` to test another desktop release.
 
+## Publish to the VS Code Marketplace
+
+GitHub Actions builds and tests a VSIX on branch pushes and pull requests. The **VS Code Marketplace** workflow also accepts a manual run for a release. A manual run with **Publish** left off builds the same downloadable artifact. [Workflow](../../.github/workflows/marketplace.yml)
+
+1. Create or select a publisher in Visual Studio Marketplace. Replace `skills-manager-dev` in `package.json` with its **Publisher ID**. The current release version is `0.1.0`, and its extension ID will be `<publisher>.skills-manager`. [Publisher management](https://marketplace.visualstudio.com/manage/publishers/)
+2. In the Marketplace publisher’s **Trusted Publishing** settings, create a policy using the values below. The `marketplace` GitHub environment is configured to accept deployments from `main` only. GitHub Actions exchanges its OIDC token for a short-lived Marketplace credential. [GitHub environment settings](https://github.com/RayIci/vscode-skills-sh/settings/environments) · [Microsoft setup guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
+
+| Marketplace policy field | Value |
+| --- | --- |
+| Policy name | Skills Manager releases |
+| Repository owner | `RayIci` |
+| Repository | `vscode-skills-sh` |
+| Workflow | `marketplace.yml` |
+| Environment | `marketplace` |
+
+Once the release commit is on `main`, run **VS Code Marketplace** from GitHub Actions, select `main`, turn on **Publish**, and enter the exact version from `package.json`. The workflow tests and uploads that same VSIX, then checks whether the version is visible in the Marketplace gallery. Confirm its status in the publisher portal before retrying if the verification window expires. Bump the manifest version before publishing a later release. [GitHub Actions workflow](https://github.com/RayIci/vscode-skills-sh/actions/workflows/marketplace.yml)
+
 ## Release exercises
 
 - Open from both VS Code entry points. Use keyboard navigation through the four tabs and switch the current editor theme, including a high-contrast mode. Check the explicit light and dark overrides and a narrow editor group.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import manifest from "../../package.json";
 import { createPanelActions } from "../../src/host/actions";
 import { registerPreviewDocuments } from "../../src/host/preview-documents";
 import type { InstallReview, MutationOutcome, RemoveReview, UpdateReview } from "../../src/host/operations";
@@ -41,7 +42,7 @@ async function lifecycle() {
       process.env[key] = value;
     }
     const workspace = vscode.workspace.workspaceFolders?.[0];
-    const extension = vscode.extensions.getExtension("skills-manager-dev.skills-manager");
+    const extension = vscode.extensions.getExtension(`${manifest.publisher}.${manifest.name}`);
     assert.ok(workspace && extension, "A local workspace and the extension are required");
     const profile = new Map<string, unknown>();
     const actions = createPanelActions({
