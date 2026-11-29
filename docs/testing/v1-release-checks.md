@@ -38,7 +38,7 @@ GitHub Actions builds and tests a VSIX on branch pushes and pull requests. The *
 | Workflow | `marketplace.yml` |
 | Environment | `marketplace` |
 
-Once the release commit is on `main`, run **VS Code Marketplace** from GitHub Actions, select `main`, turn on **Publish**, and enter the exact version from `package.json`. The workflow tests and uploads that same VSIX, then checks whether the version is visible in the Marketplace gallery. Confirm its status in the publisher portal before retrying if the verification window expires. Bump the manifest version before publishing a later release. [GitHub Actions workflow](https://github.com/RayIci/vscode-skills-sh/actions/workflows/marketplace.yml)
+Once the release commit is on `main`, run **VS Code Marketplace** from GitHub Actions, select `main`, turn on **Publish**, and enter the exact version from `package.json`. The workflow tests and uploads that same VSIX, then waits for the Marketplace to validate the public version. Confirm its status in the publisher portal before retrying if the validation window expires. Bump the manifest version before publishing a later release. [GitHub Actions workflow](https://github.com/RayIci/vscode-skills-sh/actions/workflows/marketplace.yml)
 
 ## Release exercises
 

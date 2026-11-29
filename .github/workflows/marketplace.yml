@@ -118,18 +118,27 @@ jobs:
         run: |
           node node_modules/@vscode/vsce/vsce publish --oidc --packagePath "$RUNNER_TEMP/marketplace/$VSIX_FILENAME"
 
-      - name: Verify the published version
+      - name: Wait for Marketplace validation
         run: |
           extension_id=$(node -p 'const { publisher, name } = require("./package.json"); publisher + "." + name')
           version=$(node -p 'require("./package.json").version')
           listing="$RUNNER_TEMP/marketplace-listing.json"
-          for attempt in {1..15}; do
-            if timeout 20s node node_modules/@vscode/vsce/vsce show "$extension_id" --json > "$listing" 2>/dev/null &&
-              node -e 'const listing = require(process.argv[1]); process.exit(listing?.versions?.some(({ version }) => version === process.argv[2]) ? 0 : 1)' "$listing" "$version" 2>/dev/null; then
-              echo "Marketplace lists $extension_id $version."
+          for attempt in {1..20}; do
+            if timeout 10s node node_modules/@vscode/vsce/vsce show "$extension_id" --json > "$listing" 2>/dev/null &&
+              node - "$listing" "$version" 2>/dev/null <<'NODE'
+          const { ExtensionVersionFlags, PublishedExtensionFlags } = require('azure-devops-node-api/interfaces/GalleryInterfaces');
+          const listing = require(process.argv[2]);
+          const isPublic = (listing?.flags & PublishedExtensionFlags.Public) !== 0;
+          const isDisabled = (listing?.flags & PublishedExtensionFlags.Disabled) !== 0;
+          const versionIsValidated = listing?.versions?.some(({ version, flags }) =>
+            version === process.argv[3] && (flags & ExtensionVersionFlags.Validated) !== 0);
+          process.exit(isPublic && !isDisabled && versionIsValidated ? 0 : 1);
+          NODE
+            then
+              echo "Marketplace validated $extension_id $version for public use."
               exit 0
             fi
-            if [[ "$attempt" != 15 ]]; then sleep 15; fi
+            if [[ "$attempt" != 20 ]]; then sleep 30; fi
           done
-          echo "::error::Marketplace did not list $extension_id $version within the verification window. Check the publisher portal before retrying."
+          echo "::error::Marketplace did not validate $extension_id $version within the verification window. Check the publisher portal before retrying."
           exit 1
