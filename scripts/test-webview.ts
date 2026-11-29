@@ -51,11 +51,18 @@ try {
       id: source + "/" + name, source, name, skillName: name, installs, url: "https://skills.sh/" + source + "/" + name,
     }));
     const traffic: unknown[] = [];
+    const transitions: string[] = [];
+    document.addEventListener("transitionrun", (event) => {
+      if (!(event.target instanceof HTMLElement)) return;
+      if (event.target.matches(".route-enter, [data-slot=tab-indicator]")) {
+        transitions.push(`${event.target.dataset.slot ?? "route"}:${event.propertyName}`);
+      }
+    });
     const inventoryFixture = { global: "none", extra: false, delayRepositoryStars: false };
     const metadataAttempts = new Map<string, number>();
     let searchFailed = false;
     Object.assign(window, {
-      traffic, completedReads, inventoryFixture,
+      traffic, completedReads, inventoryFixture, transitions,
       acquireVsCodeApi: () => ({
         getState: () => state,
         setState: (data: unknown) => { state = data; sessionStorage.setItem("view", JSON.stringify(data)); },
@@ -77,7 +84,11 @@ try {
               const extra = message.payload?.query === "interface" ? Array.from({ length: 6 }, (_, index) => ({
                 ...entry, id: entry.id + index, name: `fixture-skill-${index}`, skillName: `fixture-skill-${index}`,
               })) : [];
-              return result({ status: "ok", skills: [entry, ...exampleRows, ...extra] });
+              const value = { status: "ok", skills: [entry, ...exampleRows, ...extra] };
+              if (["design", "pending-catalog-fixture"].includes(String(message.payload?.query))) {
+                return setTimeout(() => result(value), 450);
+              }
+              return result(value);
             }
             case "repository": return setTimeout(() => result({
               repository: { sourceId: entry.source, source: skill.source }, repositoryUrl: "https://github.com/pbakaus/impeccable",
@@ -173,14 +184,37 @@ try {
   await expect(page.getByRole("heading", { name: "Skills Manager", exact: true })).toBeVisible();
   const catalogSkeleton = page.locator(".discover-loading [data-slot=skeleton]").first();
   await expect(catalogSkeleton).toBeVisible();
-  await expect(catalogSkeleton).toHaveCSS("animation-name", "none");
+  const catalogLoadingGroup = page.locator(".discover-loading .loading-layout");
+  await expect(catalogLoadingGroup).toHaveCSS("animation-name", "none");
   const themeTrigger = page.getByRole("button", { name: "Choose theme" });
   await themeTrigger.click();
   await expect(page.getByRole("menu")).toHaveCSS("transition-duration", "0s");
   await page.keyboard.press("Escape");
   await expect(themeTrigger).toBeFocused();
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    document.body.style.setProperty("--vscode-editor-background", "#212223");
+    document.body.style.setProperty("--vscode-editorGroupHeader-tabsBackground", "#212223");
+  });
+  await expect(page.getByRole("list", { name: "Skills", exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search Skills.sh" }).fill("pending-catalog-fixture");
+  await expect(catalogLoadingGroup).not.toHaveCSS("animation-name", "none");
+  await expect(catalogSkeleton).not.toHaveCSS("background-color", "rgb(33, 34, 35)");
+  await expect(page.locator(".discover-grid [data-placeholder=summary]")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Skills", exact: true })).toBeHidden();
+  await capture("catalog-loading-vscode");
+  await expect(page.getByRole("list", { name: "Skills", exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search Skills.sh" }).fill("");
   await page.getByRole("tab", { name: "Saved" }).click();
+  const observedTransitions = () => page.evaluate(() => (window as unknown as { transitions: string[] }).transitions);
+  await expect.poll(observedTransitions).toContain("tab-indicator:transform");
+  const activeIndicator = page.locator("[data-slot=tab-indicator]");
+  await expect(activeIndicator).toHaveCSS("transition-property", "transform");
+  await expect.poll(async () => {
+    const bar = await activeIndicator.boundingBox();
+    const tab = await page.getByRole("tab", { name: "Saved", exact: true }).boundingBox();
+    return bar && tab ? Math.abs(bar.width - tab.width) + Math.abs(bar.x - tab.x) : Infinity;
+  }).toBeLessThan(1);
   await page.getByRole("button", { name: "Add repository", exact: true }).click();
   await expect(page.getByRole("button", { name: "Back to Saved", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -333,7 +367,9 @@ try {
   await results.evaluate((list) => { list.scrollTo({ top: 140, behavior: "instant" }); });
   expect(await results.evaluate((list) => list.scrollTop), "the results can scroll before opening the skill").toBe(140);
   await expect(page.getByRole("button", { name: /Install skill|Review SKILL.md|View audit|Save skill|Add to collection/ })).toHaveCount(0);
+  await page.evaluate(() => { (window as unknown as { transitions: string[] }).transitions.length = 0; });
   await openSkill.click();
+  await expect.poll(observedTransitions).toContain("route:opacity");
   await expect(page.getByRole("searchbox", { name: "Search Skills.sh" })).toBeHidden();
   await expect(page.getByRole("navigation", { name: "Skill files" })).toBeVisible();
   await expect(page.getByText("Loading skill files…")).toHaveCount(0);

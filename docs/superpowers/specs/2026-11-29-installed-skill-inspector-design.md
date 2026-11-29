@@ -20,4 +20,6 @@ Show an outline star next to GitHub star counts and labels. Distinguish a pendin
 
 ## Loading and motion
 
-Use shadcn/ui skeletons that match the rows, file tree, preview, form fields, or metrics they replace. Keep existing results visible during refresh. Animate anchored menus for 160 ms, completed operations for 140 ms, and favorite and scope selection colors for 120 ms. Honor reduced motion by making these states and skeletons static.
+Use shadcn/ui skeletons that match the rows, summary, inventory header, file tree, preview, form fields, or metrics they replace. While Discover is waiting for search results, reserve space for the results and the wide-layout summary. Pulse each placeholder group together, using a foreground-derived fill that stays visible against the active VS Code theme.
+
+Animate the active tab underline and inspector, audit, and install entrances for 160 ms after pointer navigation. Keyboard navigation updates immediately. Keep anchored menus at 160 ms, completed operations at 140 ms, and selection colors at 120 ms. Reduced motion keeps skeletons static and navigation immediate.

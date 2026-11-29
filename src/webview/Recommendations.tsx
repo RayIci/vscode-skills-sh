@@ -47,7 +47,7 @@ export function Recommendations({ active, onCatalog, onDiscover }: {
   const categories = [...new Set(items?.map((item) => item.category))];
   const results = items?.filter((item) => !category || item.category === category);
 
-  if (tool) return <section className="section" aria-labelledby="recommendation-title">
+  if (tool) return <section className="section route-enter" aria-labelledby="recommendation-title">
     <BackButton onClick={() => { setTool(undefined); setFailure(""); }}>Back to {category || "recommendations"}</BackButton>
     <div className="section-header">
       <div><h2 id="recommendation-title" tabIndex={-1} ref={heading}>{tool.title}</h2>

@@ -163,7 +163,7 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
     </section>;
   }
 
-  return <section className="section install-review" aria-labelledby="install-heading">
+  return <section className="section install-review route-enter" aria-labelledby="install-heading">
     <BackButton disabled={busy} onClick={hasConflict ? () => { setReview(undefined); setAcceptReplacement(false); } : onBack}>
       {hasConflict ? "Back to install" : backLabel}
     </BackButton>

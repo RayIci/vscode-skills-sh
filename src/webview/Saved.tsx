@@ -195,7 +195,10 @@ export function Saved({ active, folder, folders, trusted, onCatalog, onInstalled
     {!data && (error ? <Button variant="outline" className="justify-self-start" onClick={() => {
       setError("");
       setReload((value) => value + 1);
-    }}>Retry loading Saved</Button> : <div aria-busy="true"><LoadingPlaceholder label="Loading saved skills" /></div>)}
+    }}>Retry loading Saved</Button> : <div className="saved-overview" aria-busy="true">
+      <div className="saved-list"><LoadingPlaceholder label="Loading saved skills and collections" /></div>
+      <div className="saved-list saved-collections"><LoadingPlaceholder rows={3} /></div>
+    </div>)}
     {data && (empty ? <Empty className="saved-empty">
       <EmptyHeader>
         <h3>Nothing saved yet</h3>

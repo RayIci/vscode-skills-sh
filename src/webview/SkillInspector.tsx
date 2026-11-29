@@ -60,7 +60,7 @@ export function SkillInspector({ title, source, summary, status, stars, installs
     fileHeading.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }
 
-  return <article className="section standalone-skill">
+  return <article className="section standalone-skill route-enter">
     <BackButton onClick={onBack}>{backLabel}</BackButton>
     <div className="review-heading">
       <div className="skill-heading">
@@ -114,7 +114,7 @@ export function SkillAudit({ name, metadata, loading, heading, onBack, onOpen, f
   onOpen(url: string): void;
   feedback?: ReactNode;
 }) {
-  return <article className="section standalone-skill">
+  return <article className="section standalone-skill route-enter">
     <BackButton onClick={onBack}>Back to files</BackButton>
     <div className="skill-heading">
       <h2 ref={heading} tabIndex={-1}>Security audit</h2>

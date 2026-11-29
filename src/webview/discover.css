@@ -4,7 +4,6 @@
 }
 
 .discover-header { display: grid; gap: 12px; }
-.discover-loading { width: min(100%, 670px); }
 .discover-title > :last-child { display: none; }
 .discover-toolbar, .discover-grid {
   display: grid;

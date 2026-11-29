@@ -70,7 +70,7 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   const discoverSection = useRef<HTMLElement>(null);
   const resultsPosition = useRef({ scroll: 0, listScroll: 0, key: "" });
   const rowsRevision = useMemo(() => JSON.stringify(items.map((item) => item.catalog?.id)), [items]);
-  const stars = useVisibleMetrics(catalogRows, active && !install && mode === "catalog" && view === "summary",
+  const stars = useVisibleMetrics(catalogRows, active && !install && mode === "catalog" && view === "summary" && status === "ready",
     rowsRevision, (source, signal) => request<number | null>("metadata", { sourceOnly: source }, signal),
     (value) => value === null, null);
   const repositorySource = repository?.repository.sourceId;
@@ -131,9 +131,9 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
 
   useEffect(() => {
     const controller = new AbortController();
-    setStatus("loading");
     setError("");
     const timer = window.setTimeout(async () => {
+      setStatus("loading");
       try {
         const result = await request<CatalogSearch>("search", { query: query.trim() || "design" }, controller.signal);
         if (controller.signal.aborted) return;
@@ -279,6 +279,7 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   const reviewing = view !== "summary";
   const rows = mode === "repository" ? repository?.skills ?? [] : items;
   const display = selected ?? (mode === "catalog" ? rows[0] : undefined);
+  const catalogLoading = mode === "catalog" && status === "loading" && !reviewing;
 
   const inspector = <section ref={discoverSection} hidden={!!install} className="section discover" data-compact-detail={detail && !!display} data-review={reviewing} aria-label="Discover">
     {!reviewing && <div className="discover-header">
@@ -334,14 +335,13 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
         <Button className="justify-self-start" variant="outline" onClick={() => setRefresh((old) => old + 1)}>Retry search</Button>
       </div>}
       {mode === "repository" && repoError && <Notice error title="Could not list or save the repository" detail={repoError} />}
-      {((mode === "catalog" && status === "loading" && !items.length) || (mode === "repository" && repoBusy)) && (
-        <div className="discover-loading" aria-busy="true">
-          <LoadingPlaceholder label={mode === "catalog" ? "Loading skills" : "Listing repository skills"} />
-        </div>
-      )}
       {mode === "catalog" && status === "ready" && !error && !rows.length && (
         <EmptyState title="No skills match your search" detail="Try a broader search or add a repository." />
       )}
+    </div>}
+
+    {!reviewing && mode === "repository" && repoBusy && <div className="repository-rows" aria-busy="true">
+      <LoadingPlaceholder label="Listing repository skills" />
     </div>}
 
     {!reviewing && mode === "repository" && repository && !detail && <>
@@ -363,7 +363,15 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
       </div>
     </>}
 
-    {((mode === "catalog" && rows.length > 0) || display) && <div className="discover-grid">
+    {catalogLoading ? <div className="discover-grid" aria-busy="true">
+      <div className="discover-results discover-loading">
+        <h3 className="split-title">{query.trim() ? "Search results" : "Browse skills"}</h3>
+        <LoadingPlaceholder label="Loading skills" kind="catalog" rows={5} />
+      </div>
+      <div className="discover-detail">
+        <div className="detail discover-summary"><LoadingPlaceholder kind="summary" /></div>
+      </div>
+    </div> : ((mode === "catalog" && rows.length > 0) || display) && <div className="discover-grid">
       {!reviewing && mode === "catalog" && <div className="discover-results" aria-busy={status === "loading"}>
         <h3 className="split-title">{query.trim() ? `${rows.length} ${rows.length === 1 ? "result" : "results"}` : "Browse skills"}</h3>
         <ul className="rows" aria-label="Skills" ref={catalogRows}>

@@ -8,7 +8,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "./components/ui/dropdown-menu";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Discover } from "./Discover";
 import { Installed } from "./Installed";
 import { Saved } from "./Saved";
@@ -107,7 +107,9 @@ export function App() {
   }
 
   return (
-    <main className="manager">
+    <main className="manager"
+      onPointerDownCapture={(event) => { event.currentTarget.dataset.inputMethod = "pointer"; }}
+      onKeyDownCapture={(event) => { event.currentTarget.dataset.inputMethod = "keyboard"; }}>
       <header className="manager-header">
         <h1>Skills Manager</h1>
         <div className="manager-controls">
@@ -158,6 +160,7 @@ export function App() {
       <Tabs value={view.tab} onValueChange={selectTab}>
         <TabsList variant="line" aria-label="Skills Manager" className="manager-tabs">
           {tabs.map((tab) => <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>)}
+          <TabsIndicator />
         </TabsList>
         <TabsContent value="discover" keepMounted>
           <Discover active={view.tab === "discover"} origin={origin && {
