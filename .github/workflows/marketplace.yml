@@ -23,6 +23,8 @@ jobs:
     name: Verify and package
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      vsix_filename: ${{ steps.package.outputs.filename }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -65,9 +67,10 @@ jobs:
         id: package
         run: |
           bun run package
-          version=$(node -p 'require("./package.json").version')
-          path="dist/skills-manager-$version.vsix"
+          filename=$(node -p 'const { name, version } = require("./package.json"); name + "-" + version + ".vsix"')
+          path="dist/$filename"
           unzip -q "$path" -d "$RUNNER_TEMP/skills-manager-vsix"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
           echo "path=$path" >> "$GITHUB_OUTPUT"
 
       - name: Test the packaged extension in VS Code
@@ -110,9 +113,10 @@ jobs:
           path: ${{ runner.temp }}/marketplace
 
       - name: Publish the tested VSIX
+        env:
+          VSIX_FILENAME: ${{ needs.build.outputs.vsix_filename }}
         run: |
-          version=$(node -p 'require("./package.json").version')
-          node node_modules/@vscode/vsce/vsce publish --oidc --packagePath "$RUNNER_TEMP/marketplace/skills-manager-$version.vsix"
+          node node_modules/@vscode/vsce/vsce publish --oidc --packagePath "$RUNNER_TEMP/marketplace/$VSIX_FILENAME"
 
       - name: Verify the published version
         run: |
