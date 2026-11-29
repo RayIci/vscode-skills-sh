@@ -11,7 +11,7 @@ bun run test:extension
 bun run package
 ```
 
-The package command writes `dist/vscode-skills-sh-0.1.0.vsix`. Use **Extensions: Install from VSIX** in desktop VS Code, or run `code --install-extension dist/vscode-skills-sh-0.1.0.vsix`. Open the full-page manager with **Skills: Open Manager** or the editor toolbar action.
+The package command writes `dist/vscode-skills-sh-<version>.vsix` using the version in `package.json`. Use **Extensions: Install from VSIX** in desktop VS Code and select the generated file. Open the full-page manager with **Skills: Open Manager** or the editor toolbar action.
 
 ## Debug from the repository
 

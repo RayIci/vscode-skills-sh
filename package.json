@@ -1,14 +1,30 @@
 {
   "name": "vscode-skills-sh",
   "displayName": "Skills Manager by RayIci",
-  "description": "Discover and manage agent skills in VS Code with the Skills CLI.",
-  "version": "0.1.0",
+  "description": "Browse Skills.sh, inspect skill files and audits, and manage workspace or global agent skills in VS Code.",
+  "version": "0.1.1",
   "publisher": "RayIci",
+  "icon": "media/marketplace-icon.png",
+  "galleryBanner": {
+    "color": "#1C3069",
+    "theme": "dark"
+  },
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
     "url": "https://github.com/RayIci/vscode-skills-sh.git"
   },
+  "bugs": {
+    "url": "https://github.com/RayIci/vscode-skills-sh/issues"
+  },
+  "keywords": [
+    "agent skills",
+    "skills.sh",
+    "skills cli",
+    "codex",
+    "claude code",
+    "github copilot"
+  ],
   "engines": {
     "vscode": "^1.105.0"
   },
@@ -104,6 +120,8 @@
     "dist/webview/webview.js",
     "dist/webview/webview.css",
     "media/*.svg",
-    "README.md"
+    "media/marketplace-icon.png",
+    "README.md",
+    "CHANGELOG.md"
   ]
 }

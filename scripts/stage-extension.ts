@@ -10,7 +10,9 @@ interface RuntimePackage {
 }
 
 export async function stageExtension(project: string, stage: string) {
-  const artifacts = ["dist/extension.cjs", "dist/webview/webview.js", "dist/webview/webview.css", "media", "README.md"];
+  const artifacts = [
+    "dist/extension.cjs", "dist/webview/webview.js", "dist/webview/webview.css", "media", "README.md", "CHANGELOG.md",
+  ];
   for (const artifact of artifacts) {
     const target = join(stage, artifact);
     await mkdir(dirname(target), { recursive: true });
