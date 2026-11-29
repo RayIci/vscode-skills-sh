@@ -27,7 +27,7 @@ The webview tests need Playwright Chromium. The desktop integration tests use di
 
 GitHub Actions builds and tests a VSIX on branch pushes and pull requests. The **VS Code Marketplace** workflow also accepts a manual run for a release. A manual run with **Publish** left off builds the same downloadable artifact. [Workflow](../../.github/workflows/marketplace.yml)
 
-1. Open the `RayIci` publisher in Visual Studio Marketplace. The release identity is `RayIci.vscode-skills-sh`, version `0.1.0`. [Publisher management](https://marketplace.visualstudio.com/manage/publishers/)
+1. Open the `RayIci` publisher in Visual Studio Marketplace. **Skills Manager by RayIci** uses the extension ID `RayIci.vscode-skills-sh`. [Publisher management](https://marketplace.visualstudio.com/manage/publishers/)
 2. In the Marketplace publisher’s **Trusted Publishing** settings, create a policy using the values below. The `marketplace` GitHub environment is configured to accept deployments from `main` only. GitHub Actions exchanges its OIDC token for a short-lived Marketplace credential. [GitHub environment settings](https://github.com/RayIci/vscode-skills-sh/settings/environments) · [Microsoft setup guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
 
 | Marketplace policy field | Value |

@@ -4,7 +4,7 @@ Checked on 2026-11-29 against Microsoft’s publishing documentation, the releas
 
 ## Publisher and policy
 
-Create or open the Marketplace publisher through the management portal. Its ID must match `publisher` in the packaged extension’s manifest. This repository packages `RayIci.vscode-skills-sh`. The first publish attempt authenticated successfully and Marketplace rejected `skills-manager` as an existing package name. Select **Trusted Publishing**, expand **Create**, and fill in these fields. [VS Code publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#create-a-publisher) · [Trusted Publishing policy setup](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) · [First publish attempt](https://github.com/RayIci/vscode-skills-sh/actions/runs/46296901020)
+Create or open the Marketplace publisher through the management portal. Its ID must match `publisher` in the packaged extension’s manifest. This repository packages **Skills Manager by RayIci** as `RayIci.vscode-skills-sh`. Marketplace rejected the initial package name `skills-manager` and the initial display name **Skills Manager** as already taken. Select **Trusted Publishing**, expand **Create**, and fill in these fields. [Trusted Publishing policy setup](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) · [Package name rejection](https://github.com/RayIci/vscode-skills-sh/actions/runs/46296901020) · [Display name rejection](https://github.com/RayIci/vscode-skills-sh/actions/runs/46297350911)
 
 | Field | Value |
 | --- | --- |
