@@ -15,6 +15,8 @@ export async function createSkillRepositoryFixture() {
   const source = "https://skills-fixture.invalid/fixtures/repository.git";
   const env = {
     ...process.env,
+    // The CLI uses the active agent when placing updates. Model Codex in every test environment.
+    AI_AGENT: "codex",
     HOME: profile,
     USERPROFILE: profile,
     TMPDIR: temporaryFiles,

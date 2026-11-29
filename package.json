@@ -3,7 +3,7 @@
   "displayName": "Skills Manager",
   "description": "Discover and manage agent skills in VS Code with the Skills CLI.",
   "version": "0.1.0",
-  "publisher": "skills-manager-dev",
+  "publisher": "RayIci",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",

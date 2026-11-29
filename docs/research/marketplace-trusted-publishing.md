@@ -4,15 +4,15 @@ Checked on 2026-11-29 against Microsoft’s publishing documentation, the releas
 
 ## Publisher and policy
 
-Create or open the Marketplace publisher through the management portal. Its ID must match `publisher` in the packaged extension’s manifest. This repository currently packages `skills-manager-dev.skills-manager`. Select **Trusted Publishing**, expand **Create**, and fill in these fields. [VS Code publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#create-a-publisher) · [Trusted Publishing policy setup](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) · [Extension manifest](../../package.json)
+Create or open the Marketplace publisher through the management portal. Its ID must match `publisher` in the packaged extension’s manifest. This repository packages `RayIci.skills-manager`. Select **Trusted Publishing**, expand **Create**, and fill in these fields. [VS Code publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#create-a-publisher) · [Trusted Publishing policy setup](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) · [Extension manifest](../../package.json)
 
 | Field | Value |
 | --- | --- |
 | Policy name | A descriptive label, such as `Marketplace release`. |
 | Repository owner | Exact GitHub owner login, currently `RayIci` for the configured origin. |
 | Repository | Repository name alone, `vscode-skills-sh` for the configured origin. |
-| Workflow | Filename under `.github/workflows`, such as `release.yml`. Enter the filename including its extension. |
-| Environment | Exact environment named by the publishing job, such as `marketplace`. Leave empty if the job has no environment. |
+| Workflow | `marketplace.yml` |
+| Environment | `marketplace` |
 
 The policy applies at publisher scope. A first release can create a new extension under that publisher. `vsce` uses the publisher ID to exchange the token and calls the Gallery create operation if the extension is absent. The Dart Code maintainer reported that the first version of a new test extension appeared in Marketplace after a Trusted Publishing run. The first release for this repository remains to be exercised. [Token exchange source](https://github.com/microsoft/vscode-vsce/blob/v4.1.0/src/oidc.ts#L74-L113) · [Gallery publish source](https://github.com/microsoft/vscode-vsce/blob/v4.1.0/src/publish.ts#L197-L260) · [Dart Code first-release report](https://github.com/microsoft/vsmarketplace/issues/2316)
 
