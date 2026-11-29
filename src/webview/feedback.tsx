@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./components/ui/empty";
 
@@ -19,4 +20,12 @@ export const messageFor = (error: unknown) => error instanceof Error ? error.mes
 export function countLabel(count: number | null | undefined, suffix: string) {
   return count == null ? `${suffix} unavailable` :
     `${new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(count)} ${suffix}`;
+}
+
+export function GitHubStars({ label = "GitHub stars" }: { label?: string }) {
+  return <span className="github-stars"><Star size={14} aria-hidden="true" /><span>{label}</span></span>;
+}
+
+export function GitHubStarCount({ value }: { value: number | null | undefined }) {
+  return <span className="metric"><GitHubStars label={value === undefined ? "Loading GitHub stars" : countLabel(value, "GitHub stars")} /></span>;
 }

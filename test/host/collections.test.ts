@@ -37,6 +37,31 @@ test("persists favorites, repository bookmarks, and collections across store ins
   expect(store.readSaved().collections[0]?.name).toBe("Development");
 });
 
+test("creates and edits collection membership with its name in a single write", async () => {
+  const { SavedStore } = await import("../../src/host/saved");
+  const state = storage();
+  const update = state.update;
+  const writes: unknown[] = [];
+  state.update = async (key, value) => {
+    writes.push(value);
+    await update(key, value);
+  };
+  const store = new SavedStore(state);
+  const favorite = { kind: "skill", skill } as const;
+  const repository = { kind: "repository", repository: repo } as const;
+  const created = await store.applySavedAction({ type: "collection.create", name: "Work", entries: [favorite, favorite, repository] });
+  const id = created.collections[0]!.id;
+  expect(writes).toHaveLength(1);
+  expect(created.collections).toEqual([{ id, name: "Work", entries: [favorite, repository] }]);
+
+  await store.applySavedAction({ type: "collection.rename", id, name: "Development", entries: [repository] });
+  expect(writes).toHaveLength(2);
+  expect(store.readSaved().collections).toEqual([{ id, name: "Development", entries: [repository] }]);
+
+  await store.applySavedAction({ type: "collection.rename", id, name: "Development", entries: [] });
+  expect(store.readSaved().collections).toEqual([{ id, name: "Development", entries: [] }]);
+});
+
 test("previews live repository updates with stable source identities and isolates unresolved entries", async () => {
   const { Collections } = await import("../../src/host/collections");
   const { SavedStore } = await import("../../src/host/saved");

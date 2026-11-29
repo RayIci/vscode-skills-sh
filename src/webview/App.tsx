@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { Scope } from "../shared/contracts";
 import { isTab, tabs, type FolderInfo, type Tab, type ThemeMode } from "../shared/protocol";
 import { initialView, onState, persistView, send } from "./bridge";
 import { Button } from "./components/ui/button";
@@ -26,15 +27,18 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>("vscode");
   const [folders, setFolders] = useState<FolderInfo[]>([]);
   const [trusted, setTrusted] = useState(false);
+  const [hostReady, setHostReady] = useState(false);
   const [counts, setCounts] = useState({ workspace: 0, global: 0 });
-  const [updates, setUpdates] = useState<{ scope: "workspace" | "global"; key: number }>();
+  const [installedRoute, setInstalledRoute] = useState<{ scope: Scope["kind"]; updatesOnly: boolean }>();
   const [externalSkill, setExternalSkill] = useState<SkillSelection>();
+  const [discoverRequest, setDiscoverRequest] = useState<{ mode: "catalog" | "repository" }>();
   const [inventoryEpoch, setInventoryEpoch] = useState(0);
 
   useEffect(() => onState((state) => {
     setTheme(state.theme);
     setFolders(state.folders);
     setTrusted(state.trusted);
+    setHostReady(true);
   }), []);
   useEffect(() => { persistView(view); }, [view]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
@@ -48,6 +52,12 @@ export function App() {
     selectTab("discover");
   }
 
+  function openDiscover(mode: "catalog" | "repository") {
+    setExternalSkill(undefined);
+    setDiscoverRequest({ mode });
+    selectTab("discover");
+  }
+
   const folder = folders.find((item) => item.uri === view.folderUri) ?? folders[0];
 
   function chooseTheme(value: string) {
@@ -57,8 +67,13 @@ export function App() {
   }
 
   function showUpdates(scope: "workspace" | "global") {
-    setUpdates((previous) => ({ scope, key: (previous?.key ?? 0) + 1 }));
+    setInstalledRoute({ scope, updatesOnly: true });
     selectTab("installed");
+  }
+
+  function openInstalled(scope: Scope) {
+    setInstalledRoute({ scope: scope.kind, updatesOnly: false });
+    setView((previous) => ({ ...previous, tab: "installed", ...(scope.kind === "workspace" ? { folderUri: scope.folderUri } : {}) }));
   }
 
   function invalidateInventory() {
@@ -70,14 +85,16 @@ export function App() {
       <header className="manager-header">
         <h1>Skills Manager</h1>
         <div className="manager-controls">
-          {(["workspace", "global"] as const).map((scope) => counts[scope] > 0 && (
-            <Button className="update-count" key={scope} variant="outline" size="sm" onClick={() => showUpdates(scope)}>
-              {scope === "workspace" ? "Workspace" : "Global"} · {counts[scope]} {counts[scope] === 1 ? "update" : "updates"}
-            </Button>
-          ))}
-          {folders.length > 1 ? (
+          <div className="manager-updates">
+            {(["workspace", "global"] as const).map((scope) => counts[scope] > 0 && (
+              <Button className="update-count" key={scope} variant="outline" size="sm" onClick={() => showUpdates(scope)}>
+                {scope === "workspace" ? "Workspace" : "Global"} · {counts[scope]} {counts[scope] === 1 ? "update" : "updates"}
+              </Button>
+            ))}
+          </div>
+          <div className="manager-workspace">{folders.length > 1 ? (
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label="Choose workspace folder" />}>
+              <DropdownMenuTrigger render={<Button className="workspace-label" variant="outline" size="sm" aria-label="Choose workspace folder" />}>
                 <span className="truncate">{folder?.name}</span><ChevronDown data-icon="inline-end" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -86,16 +103,16 @@ export function App() {
                   setView((old) => ({ ...old, folderUri }));
                 }}>
                   {folders.map((item) => (
-                    <DropdownMenuRadioItem key={item.uri} value={item.uri}>
+                    <DropdownMenuRadioItem key={item.uri} value={item.uri} closeOnClick>
                       <span>{item.name}<small className="block max-w-75 truncate text-muted-foreground">{item.displayPath}</small></span>
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : <span className="workspace-label" title={folder?.displayPath}>{folder?.name ?? "No workspace open"}</span>}
+          ) : <span className="workspace-label" title={folder?.displayPath}>{folder?.name ?? "No workspace open"}</span>}</div>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label="Choose theme" />}>
+            <DropdownMenuTrigger render={<Button className="manager-theme" variant="outline" size="sm" aria-label="Choose theme" />}>
               Theme: {theme === "vscode" ? "VS Code" : themeLabels[theme]}
               <ChevronDown data-icon="inline-end" />
             </DropdownMenuTrigger>
@@ -103,7 +120,7 @@ export function App() {
               <DropdownMenuGroup>
                 <DropdownMenuRadioGroup value={theme} onValueChange={chooseTheme}>
                   {Object.entries(themeLabels).map(([value, label]) => (
-                    <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>{label}</DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
@@ -117,20 +134,22 @@ export function App() {
           {tabs.map((tab) => <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="discover" keepMounted>
-          <Discover query={view.query} onQuery={(query) => setView((old) => ({ ...old, query }))}
-            folders={folders} folder={folder} trusted={trusted} externalSkill={externalSkill}
-            onInstalled={invalidateInventory} />
+          <Discover active={view.tab === "discover"} query={view.query} onQuery={(query) => setView((old) => ({ ...old, query }))}
+            folders={folders} folder={folder} trusted={trusted} externalSkill={externalSkill} discoverRequest={discoverRequest}
+            onInstalled={invalidateInventory} onViewInstalled={openInstalled} />
         </TabsContent>
         <TabsContent value="installed" keepMounted>
-          <Installed active={view.tab === "installed"} folder={folder} trusted={trusted} updates={updates}
+          <Installed active={view.tab === "installed"} hostReady={hostReady} folder={folder} trusted={trusted} navigation={installedRoute}
             inventoryEpoch={inventoryEpoch} onCounts={setCounts} onCatalog={openSkill} onChange={invalidateInventory} />
         </TabsContent>
         <TabsContent value="saved" keepMounted>
-          <Saved active={view.tab === "saved"} folder={folder} trusted={trusted}
-            onCatalog={openSkill} onInstalled={invalidateInventory} />
+          <Saved active={view.tab === "saved"} folder={folder} folders={folders} trusted={trusted}
+            onCatalog={openSkill} onInstalled={invalidateInventory}
+            onDiscover={() => openDiscover("catalog")} onAddRepository={() => openDiscover("repository")} />
         </TabsContent>
         <TabsContent value="recommendations" keepMounted>
-          <Recommendations active={view.tab === "recommendations"} onCatalog={openSkill} />
+          <Recommendations active={view.tab === "recommendations"} onCatalog={openSkill}
+            onDiscover={() => openDiscover("catalog")} />
         </TabsContent>
       </Tabs>
     </main>

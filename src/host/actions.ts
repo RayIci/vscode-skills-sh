@@ -73,6 +73,12 @@ function repositoryFrom(value: unknown) {
   return { source: repositoryArgument(source), sourceId: source.sourceId };
 }
 
+function repositoryBrowserUrl(parsed: ReturnType<typeof parseRepositorySource>) {
+  if (/^https?:\/\//u.test(parsed.remote)) return parsed.remote.replace(/\.git$/u, "");
+  const ssh = /^(?:ssh:\/\/)?git@(github\.com|gitlab\.com)[:/](.+)$/iu.exec(parsed.remote);
+  if (ssh) return `https://${ssh[1]}/${ssh[2]?.replace(/\.git$/u, "")}`;
+}
+
 function entryFrom(value: unknown): SavedEntry {
   const entry = record(value);
   if (entry?.kind === "skill") return { kind: "skill", skill: skillFrom(entry.skill) };
@@ -82,6 +88,11 @@ function entryFrom(value: unknown): SavedEntry {
 
 function savedAction(value: unknown): SavedAction {
   const action = record(value);
+  const entries = () => {
+    if (action?.entries === undefined) return undefined;
+    if (!Array.isArray(action.entries)) throw new Error("The collection entries could not be read.");
+    return action.entries.map(entryFrom);
+  };
   switch (action?.type) {
     case "favorite.add":
     case "favorite.remove":
@@ -90,9 +101,9 @@ function savedAction(value: unknown): SavedAction {
     case "repository.remove":
       return { type: action.type, repository: repositoryFrom(action.repository) };
     case "collection.create":
-      return { type: action.type, name: text(action.name, 120) };
+      return { type: action.type, name: text(action.name, 120), entries: entries() };
     case "collection.rename":
-      return { type: action.type, id: id(action.id), name: text(action.name, 120) };
+      return { type: action.type, id: id(action.id), name: text(action.name, 120), entries: entries() };
     case "collection.delete":
       return { type: action.type, id: id(action.id) };
     case "collection.entry.add":
@@ -129,6 +140,11 @@ export function createPanelActions(context: vscode.ExtensionContext, catalog = n
     sourceIdentity: (source) => parseRepositorySource(source).sourceId,
     previewUpdate: compareUpdate,
   });
+  const inventorySnapshots = new Map<string, InstalledSkill[]>();
+
+  function inventoryKey(scope: Scope) {
+    return scope.kind === "global" ? "global" : scope.folderUri;
+  }
 
   const list = async (source: string, signal?: AbortSignal) => {
     const parsed = parseRepositorySource(source);
@@ -139,9 +155,11 @@ export function createPanelActions(context: vscode.ExtensionContext, catalog = n
       : result.skills;
     return {
       repository: { source: cliSource, sourceId: parsed.sourceId },
+      repositoryUrl: repositoryBrowserUrl(parsed),
       skills: skills.map(({ name, description }) => ({
         ref: { source: cliSource, sourceId: parsed.sourceId, name, ref: parsed.ref, path: parsed.path },
         summary: description,
+        repositoryUrl: repositoryBrowserUrl(parsed),
       })),
     };
   };
@@ -227,8 +245,27 @@ export function createPanelActions(context: vscode.ExtensionContext, catalog = n
         }
         case "agents":
           return operations.getAgentTargets(scopeFrom(input.scope));
-        case "inventory":
-          return operations.getInventory(scopeFrom(input.scope));
+        case "inventory": {
+          const scope = scopeFrom(input.scope);
+          const rows = await operations.getInventory(scope);
+          if (!signal.aborted) inventorySnapshots.set(inventoryKey(scope), rows);
+          return rows;
+        }
+        case "inventoryMetrics": {
+          const scope = scopeFrom(input.scope);
+          const name = text(input.name);
+          const row = inventorySnapshots.get(inventoryKey(scope))?.find((item) => item.name === name);
+          const source = row?.sourceType === "github" ? row.source : row?.sourceUrl?.startsWith("https://github.com/")
+            ? parseRepositorySource(row.sourceUrl).sourceId : undefined;
+          const skillName = row?.renamedFrom ?? row?.lockEntry?.skillName ?? name;
+          if (!source) return { installs: null, stars: null };
+          const stars = await catalog.getRepositoryStars(source, signal);
+          if (stars === null) return { installs: null, stars };
+          const search = await catalog.search(skillName, signal);
+          const match = search.status === "ok" && search.skills.find((item) => item.source.toLowerCase() === source.toLowerCase()
+            && item.skillName.toLowerCase() === skillName.toLowerCase());
+          return { installs: match ? match.installs : null, stars };
+        }
         case "check":
           return cli.check(scopeFrom(input.scope), signal);
         case "reviewInstall": {

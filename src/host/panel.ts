@@ -86,7 +86,10 @@ export function registerManager(context: vscode.ExtensionContext, createActions:
         current.reveal();
         return;
       }
-      attach(vscode.window.createWebviewPanel(panelType, "Skills Manager", vscode.ViewColumn.Active));
+      // Opening a skill file switches editor tabs. Keep the review and its in-flight requests alive.
+      attach(vscode.window.createWebviewPanel(panelType, "Skills Manager", vscode.ViewColumn.Active, {
+        retainContextWhenHidden: true,
+      }));
     }),
     vscode.window.registerWebviewPanelSerializer(panelType, {
       async deserializeWebviewPanel(panel) {

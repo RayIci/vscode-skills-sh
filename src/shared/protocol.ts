@@ -5,7 +5,7 @@ export type ThemeMode = (typeof themes)[number];
 
 export const requests = [
   "search", "repository", "metadata", "preview", "previewFile", "closePreview",
-  "agents", "inventory", "check", "reviewInstall", "install", "reviewUpdate",
+  "agents", "inventory", "inventoryMetrics", "check", "reviewInstall", "install", "reviewUpdate",
   "update", "reviewRemove", "remove", "inventoryFiles", "readInstalled", "openInstalled", "openExternal",
   "readSaved", "save", "previewCollection", "reviewCollection", "installCollection",
   "reviewRetry", "retryItem", "recommendations", "copy",

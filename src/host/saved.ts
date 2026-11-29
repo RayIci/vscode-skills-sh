@@ -23,8 +23,8 @@ export interface SavedState {
 export type SavedAction =
   | { type: "favorite.add" | "favorite.remove"; skill: SkillRef }
   | { type: "repository.add" | "repository.remove"; repository: RepositoryRef }
-  | { type: "collection.create"; name: string }
-  | { type: "collection.rename"; id: string; name: string }
+  | { type: "collection.create"; name: string; entries?: SavedEntry[] }
+  | { type: "collection.rename"; id: string; name: string; entries?: SavedEntry[] }
   | { type: "collection.delete"; id: string }
   | { type: "collection.entry.add" | "collection.entry.remove"; id: string; entry: SavedEntry };
 
@@ -42,6 +42,16 @@ export function savedSkillId(skill: SkillRef): string {
 
 export function savedEntryId(entry: SavedEntry): string {
   return entry.kind === "skill" ? savedSkillId(entry.skill) : JSON.stringify([entry.repository.sourceId]);
+}
+
+function uniqueEntries(entries: SavedEntry[] = []): SavedEntry[] {
+  const known = new Set<string>();
+  return entries.filter((entry) => {
+    const id = savedEntryId(entry);
+    if (known.has(id)) return false;
+    known.add(id);
+    return true;
+  });
 }
 
 function editEntries<T>(entries: T[], entry: T, key: (value: T) => string, add: boolean): T[] {
@@ -87,7 +97,7 @@ export class SavedStore {
             state.repositories = editEntries(state.repositories, action.repository, (entry) => entry.sourceId, action.type === "repository.add");
             break;
           case "collection.create":
-            state.collections.push({ id: randomUUID(), name: collectionName(action.name), entries: [] });
+            state.collections.push({ id: randomUUID(), name: collectionName(action.name), entries: uniqueEntries(action.entries) });
             break;
           default: {
             const collection = state.collections.find(({ id }) => id === action.id);
@@ -95,6 +105,7 @@ export class SavedStore {
             switch (action.type) {
               case "collection.rename":
                 collection.name = collectionName(action.name);
+                if (action.entries) collection.entries = uniqueEntries(action.entries);
                 break;
               case "collection.delete":
                 state.collections = state.collections.filter(({ id }) => id !== action.id);

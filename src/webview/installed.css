@@ -1,0 +1,311 @@
+.section.installed {
+  gap: 24px;
+}
+
+.installed-heading h2 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+.installed-heading h2:focus {
+  outline: none;
+}
+
+.installed-heading [data-slot="button"],
+.installed-footer [data-slot="button"] {
+  min-height: 36px;
+}
+
+.installed-detail-metrics {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.installed-detail-metrics > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+
+.installed-detail-metrics dt {
+  color: var(--subtle);
+}
+
+.installed-detail-metrics dd {
+  font-size: 1.25rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.installed-filters {
+  margin-block-start: 2px;
+  gap: 10px;
+}
+
+.installed-scope[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+}
+
+.installed-agent-filter select {
+  min-height: 28px;
+  padding-block: 2px;
+  font-size: 0.8rem;
+}
+
+.installed-table-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.installed-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.installed-table th,
+.installed-table td {
+  padding: 9px 12px;
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.installed-table th:first-child,
+.installed-table td:first-child {
+  padding-inline-start: 16px;
+}
+
+.installed-table thead th {
+  color: var(--subtle);
+  font-weight: 500;
+  height: 38px;
+}
+
+.installed-table tbody tr {
+  height: 64px;
+  border-block: 1px solid var(--border);
+}
+
+.installed-table tbody tr:focus-within {
+  background: color-mix(in srgb, var(--accent), var(--background) 55%);
+}
+
+.installed-col-skill { width: 22%; }
+.installed-col-installs { width: 10%; }
+.installed-col-stars { width: 12.25%; }
+.installed-col-scope { width: 13%; }
+.installed-col-agent { width: 14%; }
+.installed-col-status { width: 12%; }
+.installed-table [data-column="Update"] [data-slot="button"] {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+
+.installed-table .installed-row-link {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 0;
+  border-radius: 4px;
+  text-align: start;
+  white-space: normal;
+}
+
+.installed-row-link strong {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.installed-row-link small {
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.installed-metric {
+  font-variant-numeric: tabular-nums;
+}
+
+.stack.installed-copy-view {
+  gap: 24px;
+  margin-block-start: 20px;
+}
+
+.installed-copy-table th:first-child { width: 23.5%; padding-inline-start: 0; }
+.installed-copy-table th:nth-child(2) { width: 35.5%; }
+.installed-copy-table th:nth-child(3) { width: 16%; }
+.installed-copy-table th:nth-child(4) { width: 13%; }
+.installed-copy-table tbody tr { height: 78px; }
+.installed-copy-table td:last-child { text-align: end; }
+
+.installed-copy-table .installed-copy-link {
+  display: block;
+  height: auto;
+  padding: 0;
+}
+
+.installed-file-controls {
+  align-items: end;
+}
+
+.installed-file-path {
+  overflow-wrap: anywhere;
+}
+
+.installed-file-document {
+  min-height: min(278px, 45vh);
+  max-height: max(278px, 55vh);
+  padding: 20px;
+}
+
+.installed-footer {
+  margin-block-start: 8px;
+}
+
+.installed-footer > :last-child {
+  margin-inline-start: auto;
+}
+
+.installed-update-comparison {
+  display: grid;
+  grid-template-columns: minmax(150px, 23%) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.installed-update-files,
+.installed-update-document,
+.installed-remove-summary {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.installed-update-files,
+.installed-update-document {
+  min-height: 325px;
+}
+
+.installed-update-files,
+.installed-remove-summary {
+  background: var(--card);
+}
+
+.installed-update-document {
+  background: color-mix(in srgb, var(--background), var(--foreground) 2%);
+}
+
+.installed-update-files h3,
+.installed-update-document h3 {
+  padding-block-end: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.installed-update-files ul {
+  display: grid;
+  gap: 4px;
+}
+
+.installed-update-files li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 8px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.installed-update-files [data-document="true"] {
+  background: var(--accent);
+}
+
+.installed-update-document .skill-document {
+  min-height: 130px;
+}
+
+.installed-removal {
+  display: grid;
+  gap: 20px;
+  width: min(100%, 810px);
+}
+
+.installed-remove-summary {
+  min-height: 218px;
+  padding: 20px;
+  gap: 24px;
+  overflow-wrap: anywhere;
+}
+
+.installed-remove-summary .summary-list {
+  grid-template-columns: minmax(125px, 28%) minmax(0, 1fr);
+  row-gap: 15px;
+}
+
+@media (max-width: 600px) {
+  .section.installed { gap: 18px; }
+  .installed-update-comparison { grid-template-columns: minmax(0, 1fr); }
+  .installed-update-files, .installed-update-document, .installed-remove-summary { min-height: 0; }
+  .installed-remove-summary { padding: 14px; }
+}
+
+@media (max-width: 820px) {
+  .installed-table colgroup {
+    display: none;
+  }
+
+  .installed-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .installed-table,
+  .installed-table tbody {
+    display: block;
+  }
+
+  .installed-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    height: auto;
+    padding: 12px 4px;
+    border-block-end: 0;
+  }
+
+  .installed-table tbody tr:last-child { border-block-end: 1px solid var(--border); }
+
+  .installed-table th[scope="row"],
+  .installed-table td {
+    display: block;
+    padding: 0;
+  }
+
+  .installed-table th[scope="row"] { grid-column: 1 / -1; }
+  .installed-table td:last-child { text-align: start; }
+  .installed-table .installed-row-link { min-height: 0; }
+  .installed-copy-table td[data-column="Location"] { grid-column: 1 / -1; }
+  .installed-table [data-column]::before {
+    content: attr(data-column);
+    display: block;
+    color: var(--subtle);
+    font-size: 0.8rem;
+  }
+}

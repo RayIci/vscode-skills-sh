@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import { Checkbox } from "@base-ui/react/checkbox";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { Check } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AgentTarget, InstallReview as ReviewedInstall } from "../host/operations";
 import type { InstallOutcome, Scope } from "../shared/contracts";
 import type { FolderInfo } from "../shared/protocol";
@@ -7,6 +11,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { messageFor, Notice } from "./feedback";
 import type { SkillSelection } from "./skill-types";
+import "./install-review.css";
 
 interface Props {
   skill: SkillSelection;
@@ -15,106 +20,217 @@ interface Props {
   trusted: boolean;
   onBack(): void;
   onInstalled(): void;
+  onViewInstalled?(scope: Scope): void;
 }
 
-export function InstallReview({ skill, folders, folder, trusted, onBack, onInstalled }: Props) {
-  const [destination, setDestination] = useState(skill.destinationHint === "global" ? "global" : folder?.uri ?? "global");
+export function InstallReview(props: Props) {
+  const { ref, destinationHint } = props.skill;
+  return <InstallForm key={JSON.stringify([ref, destinationHint])} {...props} />;
+}
+
+function InstallForm({ skill, folders, folder, trusted, onBack, onInstalled, onViewInstalled }: Props) {
+  const [destination, setDestination] = useState<Scope["kind"]>(
+    skill.destinationHint === "global" || !folders.length ? "global" : "workspace",
+  );
+  const [folderUri, setFolderUri] = useState(folder?.uri ?? folders[0]?.uri ?? "");
   const [agents, setAgents] = useState<string[]>([]);
   const [review, setReview] = useState<ReviewedInstall>();
   const [outcomes, setOutcomes] = useState<InstallOutcome[]>();
-  const [busy, setBusy] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [pending, setPending] = useState<"copy" | "review" | "install">();
+  const [acceptReplacement, setAcceptReplacement] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
-  const target = folders.find((item) => item.uri === destination);
-  const scope: Scope = destination === "global" || !target
-    ? { kind: "global" } : { kind: "workspace", folderUri: target.uri };
+  const [command, setCommand] = useState<{ text: string; agents: string[]; folderName?: string }>();
+  const action = useRef<AbortController | undefined>(undefined);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const focusCopy = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const folderSelectId = useId();
+  const workspace = folders.find((item) => item.uri === folderUri);
+  const target = destination === "workspace" ? workspace : undefined;
+  const canInstall = destination === "global" || !!target && trusted;
+  const agentFolder = target?.uri;
+  const { targets, targetError, retry } = useAgentTargets(destination === "global" || !!target, agentFolder);
+  const scope: Scope = destination === "global" ? { kind: "global" } : { kind: "workspace", folderUri };
+  const selectedTargets = targets?.filter((agent) => agent.path !== null && agents.includes(agent.id)) ?? [];
+  const canConfirm = canInstall && selectedTargets.length > 0 && selectedTargets.length === agents.length;
+  const hasConflict = !!review?.conflicts.length;
+  const busy = !!pending;
+  const title = skill.title ?? skill.ref.name;
+  const existing = skill.existingInstallation;
+  const acrossScopes = existing && existing.scope.kind !== destination;
+  const destinationLabel = destination === "global" ? "Global" : folderLabel(target, folders);
+  const headingText = acrossScopes
+    ? destination === "global" ? `Install ${title} globally` : `Install ${title} in workspace`
+    : `Install ${title}`;
 
-  function reset(nextDestination: string) {
-    setDestination(nextDestination);
+  useEffect(() => {
     setAgents([]);
     setReview(undefined);
+    setAcceptReplacement(false);
+    setCommand(undefined);
     setError("");
-    setCopied(false);
-    setConflict(false);
+    return () => action.current?.abort();
+  }, [destination, agentFolder, canInstall]);
+
+  useEffect(() => {
+    if (!command && !outcomes && focusCopy.current) {
+      focusCopy.current = false;
+      copyButton.current?.focus();
+    } else {
+      heading.current?.focus();
+    }
+  }, [command, outcomes]);
+
+  function changeDestination(value: Scope["kind"][]) {
+    const next = value[0];
+    if (!next || next === destination) return;
+    if (next === "workspace" && !workspace) setFolderUri(folder?.uri ?? folders[0]?.uri ?? "");
+    setDestination(next);
   }
 
-  async function prepare(accepted: boolean) {
-    return request<ReviewedInstall>("reviewInstall", {
-      scope, skills: [skill.ref], agentIds: agents, acceptReplacements: accepted,
-    });
+  function selectAgents(ids: string[]) {
+    setAgents(ids);
+    setReview(undefined);
+    setAcceptReplacement(false);
+    setError("");
   }
 
-  async function startReview() {
+  async function run(kind: "copy" | "install") {
+    if (!canConfirm || action.current || kind === "install" && hasConflict && !acceptReplacement) return;
+    const controller = new AbortController();
+    action.current = controller;
     setError("");
-    setBusy(true);
-    try { setReview(await prepare(false)); }
-    catch (failure) { setError(messageFor(failure)); }
-    finally { setBusy(false); }
-  }
-
-  async function confirm() {
-    if (!review) return;
-    setError("");
-    setBusy(true);
+    setPending(kind === "copy" ? "copy" : review ? "install" : "review");
     try {
-      const result = await request<InstallOutcome[]>("install", { id: review.id, acceptReplacements: conflict });
-      setOutcomes(result);
-      onInstalled();
-    } catch (failure) { setError(messageFor(failure)); }
-    finally { setBusy(false); }
+      const next = review ?? await request<ReviewedInstall>("reviewInstall", {
+        scope, skills: [skill.ref], agentIds: agents, acceptReplacements: false,
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (next.conflicts.length && !acceptReplacement) {
+        setReview(next);
+        return;
+      }
+      if (kind === "copy") {
+        const text = next.commands.join("\n");
+        await request("copy", { text }, controller.signal);
+        if (controller.signal.aborted) return;
+        setCommand({ text, folderName: target?.name, agents: next.targets.map((agent) => agent.displayName) });
+      } else {
+        setPending("install");
+        setReview(undefined);
+        setAcceptReplacement(false);
+        const result = await request<InstallOutcome[]>("install", { id: next.id, acceptReplacements: acceptReplacement });
+        setOutcomes(result);
+        onInstalled();
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(messageFor(failure));
+    } finally {
+      action.current = undefined;
+      setPending(undefined);
+    }
   }
 
-  return <section className="section" aria-labelledby="install-heading">
-    <div className="section-header">
-      <div><h2 id="install-heading">Install {skill.title ?? skill.ref.name}</h2>
-        <p className="quiet">{skill.ref.sourceId}</p></div>
-      <Button variant="ghost" onClick={onBack} disabled={busy}>Back to skill</Button>
-    </div>
-    {error && <Notice error title="Installation needs attention" detail={error} />}
-    {!target && destination !== "global" && <Notice error title="Workspace folder is no longer open" detail="Choose a destination again." />}
-    {scope.kind === "workspace" && !trusted && <Notice title="Workspace is in Restricted Mode" detail="Trust this folder to install a workspace skill." />}
-    {outcomes ? (
-      <OutcomeList outcomes={outcomes} />
-    ) : <div className="split">
-      <div className="stack">
-        <DestinationField folders={folders} value={destination} onChange={reset} disabled={busy} />
-        <AgentPicker key={destination} scope={scope} agents={agents} onChange={(ids) => {
-          setAgents(ids); setReview(undefined); setConflict(false); setCopied(false);
-        }} disabled={busy} />
-      </div>
-      <article className="detail">
-        <h3>Install summary</h3>
-        <dl className="summary-list">
-          <dt>Skill</dt><dd>{skill.ref.name}</dd>
-          <dt>Destination</dt><dd>{destination === "global" ? "Global" : target?.name ?? "Folder unavailable"}</dd>
-          <dt>Agents</dt><dd>{review?.targets.map((agent) => agent.displayName).join(", ") || agents.join(", ") || "Choose agents"}</dd>
-          <dt>Lockfile</dt><dd>{destination === "global" ? "Skills global lock" : "skills-lock.json"}</dd>
-        </dl>
-        {review?.conflicts.length ? <>
-          <Notice error title="A different source is already installed" detail="Review the selected scope before replacing its current copy." />
-          <ul>{review.conflicts.map((entry) => <li key={entry.skill.name}>{entry.skill.name}: {entry.installedSource ?? "Unknown source"}</li>)}</ul>
-          <label className="selection"><input type="checkbox" checked={conflict} onChange={(event) => setConflict(event.target.checked)} />Replace the selected installation</label>
-        </> : null}
-        <div className="controls">
-          {review ? <>
-            <Button variant="outline" disabled={busy} onClick={async () => {
-              try {
-                await request("copy", { text: review.commands.join("\n") });
-                setCopied(true);
-              } catch (failure) { setError(messageFor(failure)); }
-            }}>Copy command</Button>
-            <Button disabled={busy || destination !== "global" && (!target || !trusted) || (!!review.conflicts.length && !conflict)} onClick={() => void confirm()}>
-              {busy ? "Installing…" : "Confirm install"}
-            </Button>
-          </> : <Button disabled={busy || !agents.length || (destination !== "global" && (!target || !trusted))} onClick={() => void startReview()}>
-            {busy ? "Preparing…" : "Review installation"}
-          </Button>}
-        </div>
-        {copied && <p role="status">Command copied{target ? ` · Run it from ${target.name}` : ""}.</p>}
-      </article>
-    </div>}
+  if (command) return <section className="section install-review install-command" aria-labelledby="install-command-heading">
+    <header>
+      <h2 id="install-command-heading" ref={heading} tabIndex={-1}>Install command</h2>
+      <p className="quiet">{[title, command.folderName ? `Workspace · ${command.folderName}` : "Global", ...command.agents].join(" · ")}</p>
+    </header>
+    <Notice title="Command copied" detail={command.folderName ? `Run from the ${command.folderName} folder.` : "Run in a terminal on this machine."} />
+    <pre aria-label="Install command" className="skill-document"><code>{command.text}</code></pre>
+    <Button variant="secondary" className="justify-self-start" onClick={() => {
+      focusCopy.current = true;
+      setCommand(undefined);
+    }}>Back to install</Button>
   </section>;
+
+  if (outcomes) {
+    const successful = outcomes.find((item) => item.status === "installed" || item.status === "skipped");
+    const failed = outcomes.some((item) => item.status === "failed" || item.status === "tracking-failed");
+    return <section className="section install-review" aria-labelledby="install-result-heading">
+      <div className="section-header">
+        <div><h2 id="install-result-heading" ref={heading} tabIndex={-1}>{successful && !failed ? "Installed" : `Install result · ${title}`}</h2>
+          <p className="quiet">{destination === "global" ? "Global · this machine" : `Workspace · ${destinationLabel}`}</p></div>
+        <div className="controls">
+          <Button variant="ghost" onClick={onBack}>Back to skill</Button>
+          {successful && onViewInstalled && <Button onClick={() => onViewInstalled(successful.scope)}>View Installed</Button>}
+        </div>
+      </div>
+      <OutcomeList outcomes={outcomes} />
+      {failed && <Button variant="outline" className="justify-self-start" onClick={() => setOutcomes(undefined)}>Back to install</Button>}
+    </section>;
+  }
+
+  return <section className="section install-review" aria-labelledby="install-heading">
+    <header>
+      <h2 id="install-heading" ref={heading} tabIndex={-1}>{headingText}</h2>
+      <p className="quiet">{acrossScopes ? "Select the agents for the new installation." : "Choose a destination and the agents that will use this skill."}</p>
+    </header>
+    <div className="install-layout">
+      <div className="install-fields">
+        <div className="install-destination">
+          <h3 id="install-destination-heading">Destination</h3>
+          <ToggleGroup<Scope["kind"]> aria-labelledby="install-destination-heading" className="install-scope"
+            value={[destination]} onValueChange={changeDestination} disabled={busy}>
+            <Toggle value="workspace" disabled={!folders.length} render={<Button variant="secondary" />}>
+              {existing?.scope.kind === "workspace" && existing.scope.folderUri === workspace?.uri ? "Workspace · Installed" : "Workspace"}
+            </Toggle>
+            <Toggle value="global" render={<Button variant="secondary" />}>
+              {existing?.scope.kind === "global" ? "Global · Installed" : "Global"}
+            </Toggle>
+          </ToggleGroup>
+          {destination === "workspace" ? <>
+            {!!folders.length && <div className="field install-folder">
+              <label htmlFor={folderSelectId} className="sr-only">Workspace folder</label>
+              <select id={folderSelectId} value={folderUri} onChange={(event) => setFolderUri(event.target.value)} disabled={busy}>
+                {!target && <option value={folderUri} disabled>Choose a workspace folder</option>}
+                {folders.map((item) => <option key={item.uri} value={item.uri}>{folderLabel(item, folders)}</option>)}
+              </select>
+            </div>}
+            {!target ? <Notice error title="Workspace folder is no longer open" detail="Choose a destination again." /> :
+              !trusted && <Notice title="Workspace is in Restricted Mode" detail="Trust this folder to install a workspace skill." />}
+          </> : <p className="quiet">{folders.length ? "Available across projects on this machine." : "Open a folder first to install in a workspace."}</p>}
+        </div>
+        {(destination === "global" || target) && <AgentChoices key={destination + folderUri} targets={targets} error={targetError} retry={retry}
+          agents={agents} onChange={selectAgents} disabled={busy || !canInstall} compact />}
+      </div>
+      <article className="install-summary">
+        <h3>Install summary</h3>
+        <div className="install-skill"><strong>{title}</strong><p className="quiet">{skill.ref.sourceId}</p></div>
+        <dl className="summary-list">
+          <dt>Destination</dt><dd>{destinationLabel}</dd>
+          <dt>Agents</dt><dd>{selectedTargets.map((agent) => agent.displayName).join(", ") || "Select an agent"}</dd>
+          <dt>Lockfile</dt><dd>{destination === "global" ? "Skills global lock" : <code>skills-lock.json</code>}</dd>
+          {acrossScopes && <><dt>Existing install</dt><dd>{[existing.scope.kind === "global" ? "Global" : "Workspace", ...existing.agents].join(" · ")}</dd></>}
+        </dl>
+        <p className="quiet">{acrossScopes ? "This adds a second installation. The skill will be available in both destinations." :
+          "The Skills CLI will install the selected skill and record it in the lockfile."}</p>
+        {review?.conflicts.map((entry) => <Notice key={entry.skill.name} error
+          title={entry.reason === "modified" ? "The existing skill is locally modified" : "A different source is already installed"}
+          detail={entry.installedSource ?? "The source of the existing installation is unavailable."} />)}
+        {hasConflict && <label className="install-replacement">
+          <Checkbox.Root className="install-checkbox" disabled={busy} checked={acceptReplacement} onCheckedChange={setAcceptReplacement}>
+            <Checkbox.Indicator><Check aria-hidden="true" /></Checkbox.Indicator>
+          </Checkbox.Root>
+          Replace the selected installation
+        </label>}
+        {error && <Notice error title="Installation needs attention" detail={error} />}
+        <div className="install-actions">
+          <Button variant="ghost" disabled={busy} onClick={onBack}>Cancel</Button>
+          {canConfirm && <Button variant="secondary" ref={copyButton} disabled={busy || hasConflict && !acceptReplacement}
+            onClick={() => void run("copy")}>{pending === "copy" ? "Copying…" : "Copy command"}</Button>}
+          <Button disabled={busy || !canConfirm || hasConflict && !acceptReplacement} onClick={() => void run("install")}>
+            {pending === "review" ? "Preparing…" : pending === "install" ? "Installing…" : "Confirm install"}
+          </Button>
+        </div>
+      </article>
+    </div>
+  </section>;
+}
+
+function folderLabel(folder: FolderInfo | undefined, folders: FolderInfo[]) {
+  if (!folder) return "Folder unavailable";
+  return folders.some((item) => item.name === folder.name && item.uri !== folder.uri) ? folder.displayPath : folder.name;
 }
 
 export function DestinationField({ folders, value, onChange, disabled }: {
@@ -135,45 +251,65 @@ export function DestinationField({ folders, value, onChange, disabled }: {
   </label>;
 }
 
-export function AgentPicker({ scope, agents, onChange, disabled }: {
-  scope: Scope;
+function useAgentTargets(enabled: boolean, folderUri?: string) {
+  const [data, setData] = useState<{ folderUri?: string; targets?: AgentTarget[]; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setData(undefined);
+    if (!enabled) return;
+    const controller = new AbortController();
+    const scope: Scope = folderUri ? { kind: "workspace", folderUri } : { kind: "global" };
+    void request<AgentTarget[]>("agents", { scope }, controller.signal).then(
+      (targets) => { if (!controller.signal.aborted) setData({ folderUri, targets }); },
+      (failure) => { if (!controller.signal.aborted) setData({ folderUri, error: messageFor(failure) }); },
+    );
+    return () => controller.abort();
+  }, [enabled, folderUri, attempt]);
+
+  const current = data?.folderUri === folderUri ? data : undefined;
+  return { targets: current?.targets, targetError: current?.error, retry: () => setAttempt((value) => value + 1) };
+}
+
+interface AgentPickerProps {
   agents: string[];
   onChange(agents: string[]): void;
   disabled?: boolean;
-}) {
-  const [targets, setTargets] = useState<AgentTarget[]>();
-  const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
-  const [retry, setRetry] = useState(0);
-  const folderUri = scope.kind === "workspace" ? scope.folderUri : undefined;
-  useEffect(() => {
-    const controller = new AbortController();
-    setTargets(undefined);
-    setError("");
-    void request<AgentTarget[]>("agents", { scope: folderUri ? { kind: "workspace", folderUri } : { kind: "global" } }, controller.signal)
-      .then(setTargets, (failure) => { if (!controller.signal.aborted) setError(messageFor(failure)); });
-    return () => controller.abort();
-  }, [folderUri, retry]);
+}
 
-  const items = targets?.filter((target) => target.displayName.toLowerCase().includes(query.toLowerCase()));
-  return <fieldset className="stack mt-3">
-    <legend className="font-semibold mb-2">Agents</legend>
+export function AgentPicker({ scope, ...props }: AgentPickerProps & { scope: Scope }) {
+  const { targets, targetError, retry } = useAgentTargets(true, scope.kind === "workspace" ? scope.folderUri : undefined);
+  return <AgentChoices {...props} targets={targets} error={targetError} retry={retry} />;
+}
+
+function AgentChoices({ targets, agents, onChange, disabled, error, retry, compact }: AgentPickerProps & {
+  targets?: AgentTarget[];
+  error?: string;
+  retry(): void;
+  compact?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const descriptionId = useId();
+  const items = targets?.filter((target) => target.displayName.toLowerCase().includes(query.trim().toLowerCase()));
+  return <fieldset className="install-agent-field">
+    <legend>Agents</legend>
     {error ? <div className="stack">
       <Notice error title="Agent list unavailable" detail={error} />
-      <Button variant="outline" type="button" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
+      <Button variant="outline" type="button" className="justify-self-start" disabled={disabled} onClick={retry}>Retry</Button>
     </div> : !targets ? <p className="quiet" role="status">Loading agents…</p> : <>
-      <Input aria-label="Filter agents" type="search" placeholder="Filter agents" value={query}
-        onChange={(event) => setQuery(event.target.value)} />
-      <div className="agent-options">
-        {items?.map((target) => <label className="detail selection" key={target.id}>
-          <input type="checkbox" checked={agents.includes(target.id)} disabled={disabled || target.path === null} onChange={(event) => {
-            if (event.target.checked) onChange([...agents, target.id]);
-            else onChange(agents.filter((id) => id !== target.id));
-          }} />
+      {(!compact || targets.length > 6) && <Input aria-label="Filter agents" type="search" placeholder="Filter agents" value={query}
+        onChange={(event) => setQuery(event.target.value)} />}
+      <div className="install-agent-options">
+        {items?.map((target) => <label className="install-agent" key={target.id}>
+          <Checkbox.Root className="install-checkbox" checked={agents.includes(target.id)} disabled={disabled || target.path === null}
+            aria-label={target.displayName} aria-describedby={`${descriptionId}-${target.id}`} onCheckedChange={(checked) => onChange(checked
+              ? [...agents, target.id] : agents.filter((id) => id !== target.id))}>
+            <Checkbox.Indicator><Check aria-hidden="true" /></Checkbox.Indicator>
+          </Checkbox.Root>
           <span>{target.displayName}</span>
-          <small>{target.path === null ? "Unavailable in this scope" : target.sharedWith.length ? "Shared skills directory" : "Agent skills directory"}</small>
+          <small id={`${descriptionId}-${target.id}`}>{target.path === null ? "Unavailable in this scope" :
+            target.sharedWith.length ? "Shared agent skills directory" : "Agent skills directory"}</small>
         </label>)}
-        {!items?.length && <p className="quiet">No matching agents</p>}
+        {!items?.length && <p className="quiet">{query.trim() ? "No matching agents" : "No agents available"}</p>}
       </div>
     </>}
   </fieldset>;

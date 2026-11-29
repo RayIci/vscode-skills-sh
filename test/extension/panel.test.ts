@@ -52,8 +52,8 @@ async function lifecycle() {
       const selected = repository.skills.find(({ ref }) => ref.name === "cli-fixture");
       assert.ok(selected, "The compatible fixture repository should enumerate its skill");
       for (const scope of [project, global]) {
-        const review = await runAction<InstallReview>("reviewInstall", { scope, skills: [selected!.ref], agentIds: ["codex"] });
-        const result = await runAction<InstallOutcome[]>("install", { id: review.id });
+        const review: InstallReview = await runAction("reviewInstall", { scope, skills: [selected.ref], agentIds: ["codex"] });
+        const result: InstallOutcome[] = await runAction("install", { id: review.id });
         assert.equal(result[0]?.status, "installed", JSON.stringify(result));
       }
       const first = await runAction<InstalledSkill[]>("inventory", { scope: project });

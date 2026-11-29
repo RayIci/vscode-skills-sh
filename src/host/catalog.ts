@@ -4,6 +4,7 @@ const METADATA_CACHE_MS = 5 * 60_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const ownerPattern = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 const repositoryPattern = /^(?!\.{1,2}$)[a-z0-9_.-]{1,100}$/i;
+const websitePattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 const slugPattern = /^[a-z0-9_][a-z0-9_.-]{0,199}$/i;
 const controlPattern = /[\p{Cc}\p{Cf}]/u;
 const providerPages = new Map([
@@ -90,23 +91,31 @@ function parseCatalog(value: unknown): CatalogSkill[] {
     || (data.count !== undefined && counter(data.count) === null)) {
     throw new CatalogRequestError("invalid-response");
   }
-  return data.skills.map((value: unknown) => {
+  const supported = new Map<string, CatalogSkill>();
+  let recognized = false;
+  for (const value of data.skills as unknown[]) {
     const skill = record(value);
-    const source = githubRepository(skill?.source);
-    const id = source && catalogId(skill?.id, source);
     const name = skill?.name;
-    if (!skill || !source || !id || typeof name !== "string" || !name.trim()
-      || name.length > 300 || controlPattern.test(name)) {
-      throw new CatalogRequestError("invalid-response");
-    }
+    if (!skill || typeof name !== "string" || !name.trim()
+      || name.length > 300 || controlPattern.test(name)) continue;
     if (skill.skillId !== undefined && (typeof skill.skillId !== "string" || !slugPattern.test(skill.skillId))) {
-      throw new CatalogRequestError("invalid-response");
+      continue;
     }
-    return {
+    const source = githubRepository(skill.source);
+    if (!source && typeof skill.source === "string" && typeof skill.id === "string" && websitePattern.test(skill.source)) {
+      const [host, slug, extra] = skill.id.split("/");
+      if (host === skill.source && slug && extra === undefined && slugPattern.test(slug)) recognized = true;
+    }
+    const id = source && catalogId(skill.id, source);
+    if (!source || !id) continue;
+    recognized = true;
+    supported.set(id, {
       id, name: name.trim(), source, skillName: skill.skillId ?? id.slice(id.lastIndexOf("/") + 1),
       installs: counter(skill.installs), url: `${SKILLS_SH}/${id}`,
-    };
-  });
+    });
+  }
+  if (!recognized && data.skills.length) throw new CatalogRequestError("invalid-response");
+  return [...supported.values()];
 }
 
 function parseRepository(value: unknown, source: string): RepositoryMetadata {

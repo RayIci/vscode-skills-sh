@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Check Bun dependencies",
+      "type": "process",
+      "command": "bun",
+      "args": ["install", "--frozen-lockfile"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Build Skills Manager for debugging",
+      "type": "process",
+      "command": "bun",
+      "args": ["run", "build:debug"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Prepare Skills Manager for debugging",
+      "dependsOn": ["Check Bun dependencies", "Build Skills Manager for debugging"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -16,6 +16,10 @@ test("editor title and Command Palette use the same registered command", () => {
   expect(manifest.contributes.menus["editor/title"][0]?.command).toBe("skillsManager.open");
 });
 
+test("runs in the extension host that owns the workspace files", () => {
+  expect(manifest.extensionKind).toEqual(["workspace"]);
+});
+
 test("restores the active tab and search after a webview remount", () => {
   expect(restoreView({ tab: "saved", query: "release" })).toEqual({
     tab: "saved",

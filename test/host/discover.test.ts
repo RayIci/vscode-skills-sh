@@ -31,6 +31,15 @@ describe("Skills.sh catalog", () => {
     expect(await malformed.search("unknown")).toEqual({ status: "unavailable", reason: "invalid-response" });
   });
 
+  test("keeps GitHub catalog results when a response includes website-hosted skills", async () => {
+    const { CatalogClient } = await catalog();
+    const website = { id: "uizze.sh/ios-design", source: "uizze.sh", skillId: "ios-design", name: "iOS Design", installs: 62 };
+    const mixed = new CatalogClient({ fetch: async () => Response.json({ skills: [website, catalogRow], count: 2 }) });
+    const websiteOnly = new CatalogClient({ fetch: async () => Response.json({ skills: [website], count: 1 }) });
+    expect(await mixed.search("design")).toMatchObject({ status: "ok", skills: [{ id: catalogRow.id }] });
+    expect(await websiteOnly.search("ios design")).toEqual({ status: "ok", skills: [] });
+  });
+
   test("preserves 0 reported installs and stars and returns published provider links", async () => {
     const { CatalogClient } = await catalog();
     const paths: string[] = [];

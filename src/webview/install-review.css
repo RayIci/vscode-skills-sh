@@ -1,0 +1,187 @@
+.section.install-review {
+  --install-control-height: 38px;
+  gap: 28px;
+}
+
+.install-review > header {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.install-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 612fr) minmax(0, 476fr);
+  gap: clamp(24px, 3.35vw, 40px);
+  align-items: start;
+}
+
+.install-fields,
+.install-destination {
+  display: grid;
+  min-width: 0;
+}
+
+.install-fields { gap: 28px; }
+.install-destination { gap: 10px; }
+
+.install-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.install-scope button {
+  min-height: var(--install-control-height);
+  min-width: min(128px, 100%);
+  padding-inline: 16px;
+  border: 1px solid var(--border);
+}
+
+.install-scope button:first-child { min-width: min(166px, 100%); }
+.install-scope button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+}
+
+.install-folder { width: min(100%, 389px); }
+.install-folder select { min-height: var(--install-control-height); }
+
+.install-agent-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.install-agent-field legend {
+  margin-bottom: 6px;
+  font-size: 1.12rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.install-agent-options {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  max-height: 270px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.install-agent {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.6fr);
+  align-items: center;
+  min-height: 43px;
+  padding: 8px 12px;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.install-agent:has([aria-checked="true"]) {
+  background: var(--accent);
+  border-color: var(--accent-text);
+}
+
+.install-agent:has([aria-disabled="true"]) { color: var(--subtle); }
+.install-agent:not(:has([aria-disabled="true"])) { cursor: pointer; }
+.install-agent:not(:has([aria-disabled="true"])):hover,
+.install-agent:focus-within { border-color: var(--accent-text); }
+
+.install-checkbox {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  background: var(--background);
+  border: 1px solid var(--subtle);
+  border-radius: 3px;
+}
+
+.install-checkbox[data-checked] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.install-checkbox:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.install-checkbox svg { display: block; width: 12px; height: 12px; }
+
+.install-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  min-height: 429px;
+  padding: 20px clamp(16px, 2vw, 24px) 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+
+.install-summary h3 { font-size: 1.25rem; }
+.install-skill { display: grid; gap: 3px; }
+.install-skill strong { font-size: 1.08rem; }
+
+.install-summary .summary-list {
+  grid-template-columns: minmax(0, 0.57fr) minmax(0, 1fr);
+  row-gap: 14px;
+  padding-block: 14px;
+  border-block: 1px solid var(--border);
+}
+
+.install-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: auto;
+  padding-block-start: 14px;
+}
+
+.install-actions button {
+  min-height: var(--install-control-height);
+  padding-inline: clamp(10px, 1.15vw, 18px);
+}
+
+.install-actions button:first-child { margin-inline-end: auto; }
+.install-actions button:last-child:disabled {
+  background: var(--secondary);
+  color: var(--subtle);
+  opacity: 1;
+}
+.install-replacement { display: flex; gap: 8px; align-items: center; }
+.install-command { max-width: 1046px; }
+.install-command .skill-document { padding: 16px; }
+
+@media (max-width: 820px) {
+  .install-layout { grid-template-columns: minmax(0, 1fr); }
+  .section.install-review { gap: 22px; }
+  .install-summary { min-height: 0; }
+}
+
+@media (max-width: 420px) {
+  .install-fields { gap: 20px; }
+  .install-scope button, .install-scope button:first-child { min-width: 0; }
+  .install-agent { grid-template-columns: 16px 1fr; gap: 0 10px; }
+  .install-agent small { grid-column: 2; }
+  .install-actions button:first-child { margin-inline-end: 0; }
+  .install-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 360px) {
+  .install-actions button:last-child { flex-basis: 100%; }
+}

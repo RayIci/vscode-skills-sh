@@ -13,7 +13,7 @@
   ],
   "main": "./dist/extension.cjs",
   "extensionKind": [
-    "ui"
+    "workspace"
   ],
   "capabilities": {
     "virtualWorkspaces": false,
@@ -58,7 +58,9 @@
     }
   },
   "scripts": {
-    "build": "bun build src/extension.ts --target=node --format=cjs --external vscode --outfile=dist/extension.cjs && bunx --no-install vite build",
+    "build:host": "bun build src/extension.ts --target=node --format=cjs --external vscode --outdir=dist --entry-naming=extension.cjs",
+    "build": "bun run build:host && bunx --no-install vite build",
+    "build:debug": "bun run build:host --sourcemap=linked && bunx --no-install vite build --sourcemap",
     "dev": "vite --host 127.0.0.1",
     "test": "bun test test/webview test/cli test/host",
     "typecheck": "tsc --noEmit",

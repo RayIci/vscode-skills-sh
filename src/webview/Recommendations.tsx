@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Recommendation } from "../shared/recommendations";
 import { request } from "./bridge";
 import { Badge } from "./components/ui/badge";
@@ -6,39 +9,92 @@ import { Button } from "./components/ui/button";
 import { EmptyState, messageFor, Notice } from "./feedback";
 import type { SkillSelection } from "./skill-types";
 
-export function Recommendations({ active, onCatalog }: { active: boolean; onCatalog(skill: SkillSelection): void }) {
+const all = "";
+
+export function Recommendations({ active, onCatalog, onDiscover }: {
+  active: boolean;
+  onCatalog(skill: SkillSelection): void;
+  onDiscover(): void;
+}) {
   const [items, setItems] = useState<Recommendation[]>();
-  const [category, setCategory] = useState("");
-  const [error, setError] = useState("");
+  const [category, setCategory] = useState(all);
+  const [tool, setTool] = useState<Extract<Recommendation, { kind: "tool" }>>();
+  const [failure, setFailure] = useState("");
+  const [retry, setRetry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previous = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    setFailure("");
     void request<Recommendation[]>("recommendations", undefined, controller.signal)
-      .then(setItems, (failure) => { if (!controller.signal.aborted) setError(messageFor(failure)); });
+      .then(setItems, (error) => { if (!controller.signal.aborted) setFailure(messageFor(error)); });
     return () => controller.abort();
-  }, [active]);
+  }, [active, retry]);
+
+  useEffect(() => {
+    if (tool) heading.current?.focus();
+    else if (active) previous.current?.focus();
+  }, [tool, active]);
 
   const categories = [...new Set(items?.map((item) => item.category))];
   const results = items?.filter((item) => !category || item.category === category);
-  return <section className="section">
-    <h2>Recommendations</h2>
-    {error && <Notice error title="Recommendations unavailable" detail={error} />}
-    {!items && !error && <p className="quiet" role="status">Loading recommendations…</p>}
-    {items?.length === 0 && <EmptyState title="No recommendations yet" detail="Explore Skills.sh from Discover while the list is being curated." />}
+
+  if (tool) return <section className="section" aria-labelledby="recommendation-title">
+    <Button className="justify-self-start" variant="ghost" onClick={() => { setTool(undefined); setFailure(""); }}>
+      <ArrowLeft data-icon="inline-start" />Back to {category || "recommendations"}
+    </Button>
+    <div className="section-header">
+      <div><h2 id="recommendation-title" tabIndex={-1} ref={heading}>{tool.title}</h2>
+        <div className="controls"><Badge variant="outline">Tool</Badge><Badge variant="outline">{tool.category}</Badge></div>
+      </div>
+    </div>
+    <p className="max-w-prose">{tool.description}</p>
+    <p className="quiet">{new URL(tool.url).hostname}</p>
+    {failure && <Notice error title="Documentation could not be opened" detail={failure} />}
+    <Button size="lg" variant="outline" className="justify-self-start" onClick={async () => {
+      setFailure("");
+      try { await request("openExternal", { url: tool.url }); }
+      catch (error) { setFailure(messageFor(error)); }
+    }}><ExternalLink data-icon="inline-start" />Open official documentation</Button>
+  </section>;
+
+  return <section className="section recommendations" aria-labelledby="recommendations-title">
+    <div className="section-header">
+      <div><h2 id="recommendations-title">Recommendations</h2>
+        {!!items?.length && <p className="quiet">Browse curated skills and tools for agent workflows.</p>}</div>
+    </div>
+    {failure && <div className="stack">
+      <Notice error title="Recommendations unavailable" detail={failure} />
+      <Button className="justify-self-start" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
+    </div>}
+    {!items && !failure && <p className="quiet" role="status">Loading recommendations…</p>}
+    {items?.length === 0 && <div className="quiet-empty">
+      <EmptyState title="No recommendations yet" detail="Browse the Skills.sh catalog while the curated list is being prepared." />
+      <Button size="lg" onClick={onDiscover}>Discover skills</Button>
+    </div>}
     {!!items?.length && <>
-      <label className="field max-w-52">Category
-        <select value={category} onChange={(event) => setCategory(event.target.value)}>
-          <option value="">All categories</option>
-          {categories.map((item) => <option key={item}>{item}</option>)}
-        </select>
-      </label>
-      <ul className="rows">
-        {results?.map((item) => <li className="skill-row" key={item.id}>
-          <span className="row-primary"><strong>{item.title}</strong><small>{item.description}</small></span>
-          <Badge variant="outline">{item.kind === "skill" ? "Skill" : "Tool"}</Badge>
-          {item.kind === "skill"
-            ? <Button variant="outline" onClick={() => onCatalog({ ref: item.skill, title: item.title, summary: item.description })}>Review skill</Button>
-            : <Button variant="outline" onClick={() => void request("openExternal", { url: item.url }).catch((failure) => setError(messageFor(failure)))}>Open documentation</Button>}
+      <ToggleGroup className="controls" aria-label="Category" value={[category]}
+        onValueChange={(values) => setCategory(values[0] ?? all)}>
+        {[all, ...categories].map((value) => (
+          <Toggle key={value} value={value} render={<Button size="sm" variant={category === value ? "secondary" : "outline"} />}>
+            {value || "All categories"}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      <ul className="rows" aria-label="Recommendations">
+        {results?.map((item) => <li key={item.id}>
+          <button className="skill-row recommendation-row" type="button" onClick={(event) => {
+            previous.current = event.currentTarget;
+            if (item.kind === "tool") setTool(item);
+            else onCatalog({ ref: item.skill, title: item.title, summary: item.description });
+          }}>
+            <span className="row-primary"><strong>{item.title}</strong><small>{item.description}</small></span>
+            <Badge variant="outline">{item.kind === "skill" ? "Skill" : "Tool"}</Badge>
+            <span className="quiet">{item.category}</span>
+            <ChevronRight aria-hidden="true" size={15} />
+          </button>
         </li>)}
       </ul>
     </>}

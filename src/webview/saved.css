@@ -1,0 +1,265 @@
+.section.saved-screen {
+  gap: 30px;
+}
+
+.saved-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.saved-heading > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.saved-heading h2 {
+  font-size: 1.875rem;
+  line-height: 1.2;
+}
+
+.saved-heading p {
+  margin-top: 3px;
+}
+
+.saved-overview,
+.saved-preview {
+  display: grid;
+  align-items: start;
+}
+
+.saved-overview {
+  grid-template-columns: minmax(0, 55.32%) minmax(0, 1fr);
+  gap: 28px clamp(22px, 5.67vw, 68px);
+}
+
+.saved-preview {
+  grid-template-columns: minmax(0, 61.26%) minmax(0, 1fr);
+  gap: 22px clamp(20px, 2.5vw, 30px);
+}
+
+.saved-list,
+.saved-form,
+.saved-choice-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.saved-list h3 {
+  margin-bottom: 3px;
+}
+
+.saved-collections {
+  border-top: 1px solid var(--border);
+  margin-top: 1px;
+  padding-top: 18px;
+}
+
+.saved-links {
+  display: grid;
+  gap: 7px;
+}
+
+.saved-links .quiet {
+  margin-top: 2px;
+}
+
+.saved-screen .saved-row-link {
+  display: grid;
+  justify-content: start;
+  align-content: center;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  min-height: 32px;
+  height: auto;
+  padding: 3px 6px;
+  margin-inline-start: -6px;
+  width: calc(100% + 6px);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+}
+
+.saved-screen .saved-row-link strong,
+.saved-entry strong {
+  font-size: 1rem;
+}
+
+.saved-screen .saved-row-link small,
+.saved-entry small {
+  font-size: .875rem;
+}
+
+.saved-screen .saved-entry {
+  min-height: 68px;
+  padding: 8px 0;
+}
+
+.saved-overview .saved-entry {
+  min-height: 76px;
+}
+
+.saved-entries {
+  margin-top: 2px;
+}
+
+.saved-result-status {
+  width: min(30%, 22rem);
+  overflow-wrap: anywhere;
+}
+
+.saved-result-status[data-failed="true"] {
+  color: var(--danger);
+}
+
+.saved-result-status small {
+  display: block;
+}
+
+.saved-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: clamp(12px, 5vh, 55px);
+}
+
+.saved-form {
+  width: min(100%, 670px);
+  gap: 25px;
+}
+
+.saved-form.saved-confirmation {
+  width: min(100%, 778px);
+}
+
+.saved-form .field input {
+  min-height: 40px;
+}
+
+.saved-form .saved-footer {
+  margin-top: 16px;
+}
+
+.saved-choice-group > legend {
+  padding: 0 0 8px;
+  font-weight: 600;
+}
+
+.saved-choice-group .saved-choice-group {
+  gap: 8px;
+}
+
+.saved-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  min-height: 43px;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+label.saved-choice:has(input:not(:disabled)) {
+  cursor: pointer;
+}
+
+label.saved-choice:has(input:not(:disabled)):hover {
+  border-color: var(--ring);
+}
+
+.saved-choice > span,
+.saved-choice > strong {
+  flex: 1 1 min(45%, 14rem);
+  min-width: 0;
+}
+
+.saved-choice small {
+  flex: 0 1 min(36%, 12rem);
+  min-width: 0;
+  text-align: end;
+}
+
+.saved-choice input,
+.saved-summary input[type="checkbox"],
+.saved-screen .selection input {
+  accent-color: var(--primary);
+}
+
+.saved-summary > .controls [data-slot="button"][aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.saved-summary .install-agent-options {
+  max-height: 150px;
+}
+
+.saved-summary-actions {
+  justify-content: end;
+}
+
+.saved-empty[data-slot="empty"] {
+  flex: initial;
+  align-items: flex-start;
+  gap: 35px;
+  padding: 26px 0 0;
+  text-align: start;
+  text-wrap: wrap;
+}
+
+.saved-empty [data-slot="empty-header"] {
+  align-items: flex-start;
+  max-width: none;
+}
+
+.saved-empty h3 {
+  font-size: 1.625rem;
+}
+
+.saved-empty [data-slot="empty-content"] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  width: auto;
+  max-width: none;
+}
+
+@media (max-width: 760px) {
+  .saved-overview,
+  .saved-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .saved-summary-actions {
+    justify-content: start;
+  }
+}
+
+@media (max-width: 525px) {
+  .saved-heading h2 {
+    font-size: 1.5rem;
+  }
+
+  .saved-screen .saved-entry .row-primary {
+    flex-basis: 100%;
+  }
+
+  .saved-result-status {
+    width: auto;
+  }
+
+  .saved-choice small {
+    flex-basis: 100%;
+    text-align: start;
+  }
+}
