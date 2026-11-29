@@ -7,6 +7,8 @@ import type { AgentTarget, InstallReview as ReviewedInstall } from "../host/oper
 import type { InstallOutcome, Scope } from "../shared/contracts";
 import type { FolderInfo } from "../shared/protocol";
 import { request } from "./bridge";
+import { BackButton } from "./components/BackButton";
+import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { messageFor, Notice } from "./feedback";
@@ -18,6 +20,7 @@ interface Props {
   folders: FolderInfo[];
   folder?: FolderInfo;
   trusted: boolean;
+  backLabel?: string;
   onBack(): void;
   onInstalled(): void;
   onViewInstalled?(scope: Scope): void;
@@ -28,7 +31,7 @@ export function InstallReview(props: Props) {
   return <InstallForm key={JSON.stringify([ref, destinationHint])} {...props} />;
 }
 
-function InstallForm({ skill, folders, folder, trusted, onBack, onInstalled, onViewInstalled }: Props) {
+function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to skill", onBack, onInstalled, onViewInstalled }: Props) {
   const [destination, setDestination] = useState<Scope["kind"]>(
     skill.destinationHint === "global" || !folders.length ? "global" : "workspace",
   );
@@ -132,36 +135,38 @@ function InstallForm({ skill, folders, folder, trusted, onBack, onInstalled, onV
   }
 
   if (command) return <section className="section install-review install-command" aria-labelledby="install-command-heading">
+    <BackButton onClick={() => {
+      focusCopy.current = true;
+      setCommand(undefined);
+    }}>Back to install</BackButton>
     <header>
       <h2 id="install-command-heading" ref={heading} tabIndex={-1}>Install command</h2>
       <p className="quiet">{[title, command.folderName ? `Workspace · ${command.folderName}` : "Global", ...command.agents].join(" · ")}</p>
     </header>
     <Notice title="Command copied" detail={command.folderName ? `Run from the ${command.folderName} folder.` : "Run in a terminal on this machine."} />
     <pre aria-label="Install command" className="skill-document"><code>{command.text}</code></pre>
-    <Button variant="secondary" className="justify-self-start" onClick={() => {
-      focusCopy.current = true;
-      setCommand(undefined);
-    }}>Back to install</Button>
   </section>;
 
   if (outcomes) {
     const successful = outcomes.find((item) => item.status === "installed" || item.status === "skipped");
     const failed = outcomes.some((item) => item.status === "failed" || item.status === "tracking-failed");
     return <section className="section install-review" aria-labelledby="install-result-heading">
+      <BackButton onClick={failed ? () => setOutcomes(undefined) : onBack}>{failed ? "Back to install" : backLabel}</BackButton>
       <div className="section-header">
         <div><h2 id="install-result-heading" ref={heading} tabIndex={-1}>{successful && !failed ? "Installed" : `Install result · ${title}`}</h2>
           <p className="quiet">{destination === "global" ? "Global · this machine" : `Workspace · ${destinationLabel}`}</p></div>
         <div className="controls">
-          <Button variant="ghost" onClick={onBack}>Back to skill</Button>
           {successful && onViewInstalled && <Button onClick={() => onViewInstalled(successful.scope)}>View Installed</Button>}
         </div>
       </div>
       <OutcomeList outcomes={outcomes} />
-      {failed && <Button variant="outline" className="justify-self-start" onClick={() => setOutcomes(undefined)}>Back to install</Button>}
     </section>;
   }
 
   return <section className="section install-review" aria-labelledby="install-heading">
+    <BackButton disabled={busy} onClick={hasConflict ? () => { setReview(undefined); setAcceptReplacement(false); } : onBack}>
+      {hasConflict ? "Back to install" : backLabel}
+    </BackButton>
     <header>
       <h2 id="install-heading" ref={heading} tabIndex={-1}>{headingText}</h2>
       <p className="quiet">{acrossScopes ? "Select the agents for the new installation." : "Choose a destination and the agents that will use this skill."}</p>
@@ -219,7 +224,8 @@ function InstallForm({ skill, folders, folder, trusted, onBack, onInstalled, onV
           <Button variant="ghost" disabled={busy} onClick={onBack}>Cancel</Button>
           {canConfirm && <Button variant="secondary" ref={copyButton} disabled={busy || hasConflict && !acceptReplacement}
             onClick={() => void run("copy")}>{pending === "copy" ? "Copying…" : "Copy command"}</Button>}
-          <Button disabled={busy || !canConfirm || hasConflict && !acceptReplacement} onClick={() => void run("install")}>
+          <Button aria-busy={pending === "review" || pending === "install"} disabled={busy || !canConfirm || hasConflict && !acceptReplacement}
+            onClick={() => void run("install")}>
             {pending === "review" ? "Preparing…" : pending === "install" ? "Installing…" : "Confirm install"}
           </Button>
         </div>
@@ -290,12 +296,12 @@ function AgentChoices({ targets, agents, onChange, disabled, error, retry, compa
   const [query, setQuery] = useState("");
   const descriptionId = useId();
   const items = targets?.filter((target) => target.displayName.toLowerCase().includes(query.trim().toLowerCase()));
-  return <fieldset className="install-agent-field">
+  return <fieldset className="install-agent-field" aria-busy={!targets && !error}>
     <legend>Agents</legend>
     {error ? <div className="stack">
       <Notice error title="Agent list unavailable" detail={error} />
       <Button variant="outline" type="button" className="justify-self-start" disabled={disabled} onClick={retry}>Retry</Button>
-    </div> : !targets ? <p className="quiet" role="status">Loading agents…</p> : <>
+    </div> : !targets ? <LoadingPlaceholder label="Loading agents" kind="form" /> : <>
       {(!compact || targets.length > 6) && <Input aria-label="Filter agents" type="search" placeholder="Filter agents" value={query}
         onChange={(event) => setQuery(event.target.value)} />}
       <div className="install-agent-options">
@@ -316,7 +322,7 @@ function AgentChoices({ targets, agents, onChange, disabled, error, retry, compa
 }
 
 export function OutcomeList({ outcomes }: { outcomes: InstallOutcome[] }) {
-  return <ul className="rows" aria-label="Installation results">
+  return <ul className="rows operation-outcome" aria-label="Installation results">
     {outcomes.map((item) => (
       <li className="skill-row" key={item.name}>
         <span className="row-primary"><strong>{item.name}</strong><small>{item.reason}</small></span>

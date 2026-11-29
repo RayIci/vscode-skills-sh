@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentTarget, MutationOutcome, RemoveReview, UpdateReview } from "../host/operations";
-import type { PreviewFile, PreviewFileContent } from "../host/preview";
+import type { PreviewFileContent } from "../host/preview";
 import type { InstalledSkill, Scope, UpdateCheck, UpdateCheckEntry } from "../shared/contracts";
 import type { FolderInfo } from "../shared/protocol";
 import { request } from "./bridge";
+import { BackButton } from "./components/BackButton";
+import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
+import { Skeleton } from "./components/ui/skeleton";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { EmptyState, GitHubStars, messageFor, Notice } from "./feedback";
 import type { SkillSelection } from "./skill-types";
+import { InstalledInspector } from "./InstalledInspector";
+import { pollMissingMetric, useVisibleMetrics } from "./use-visible-metrics";
 import "./installed.css";
 
 type ScopeKind = Scope["kind"];
@@ -38,7 +43,7 @@ interface Metrics {
 
 interface Location {
   item: InstalledSkill;
-  back: "inventory" | "copies" | "detail";
+  back: "inventory" | "detail" | "outcome";
 }
 
 interface Outcome {
@@ -49,7 +54,7 @@ interface Outcome {
 }
 
 type View =
-  | ({ mode: "copies" | "detail" } & Location)
+  | ({ mode: "detail" } & Location)
   | ({ mode: "file"; path: string; content: PreviewFileContent; removal?: RemoveReview } & Location)
   | ({ mode: "update"; review: UpdateReview } & Location)
   | ({ mode: "remove"; review: RemoveReview } & Location);
@@ -95,8 +100,13 @@ function sameInstallationSource(item: InstalledSkill, candidate: InstalledSkill)
     (item.lockEntry?.ref ?? null) === (candidate.lockEntry?.ref ?? null);
 }
 
+function hasGitHubMetrics(item: InstalledSkill) {
+  return !!(item.source && item.sourceType === "github" || item.sourceUrl?.startsWith("https://github.com/"));
+}
+
 function Metric({ value }: { value?: number | null }) {
-  return value == null ? <span className="quiet"><span aria-hidden="true">—</span><span className="sr-only">Unavailable</span></span>
+  if (value === undefined) return <Skeleton className="metric-skeleton" aria-label="Loading count" />;
+  return value === null ? <span className="quiet"><span aria-hidden="true">—</span><span className="sr-only">Unavailable</span></span>
     : compactNumber.format(value);
 }
 
@@ -114,20 +124,20 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
   const [checking, setChecking] = useState(false);
   const [view, setView] = useState<View>();
   const [file, setFile] = useState("SKILL.md");
-  const [files, setFiles] = useState<{ item: InstalledSkill; paths: PreviewFile[] }>();
   const [removeAgent, setRemoveAgent] = useState("all");
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState<Outcome>();
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
-  const [metrics, setMetrics] = useState<Record<string, Metrics>>({});
+  const [detailMetrics, setDetailMetrics] = useState<{ key: string; value: Metrics }>();
   const readAction = useRef<AbortController>(undefined);
   const mutationRunning = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const wasInDetail = useRef(false);
   const currentContext = useRef("");
-  const latestMetrics = useRef(metrics);
-  latestMetrics.current = metrics;
+  const inventoryTable = useRef<HTMLDivElement>(null);
+  const inventoryOrigin = useRef<{ key: string; scroll: number }>(undefined);
+  const detailOrigin = useRef<string>(undefined);
+  const remainingInstallButton = useRef<HTMLButtonElement>(null);
 
   const folderUri = folder?.uri;
   const context = JSON.stringify([folderUri, inventoryEpoch]);
@@ -140,12 +150,17 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
   const entries = new Map(check?.entries.map((entry) => [entry.name, entry]));
   const rows = inventory?.filter((item) =>
     (filter === "all" || item.agentIds.includes(filter)) && (!updatesOnly || pendingUpdate(entries.get(item.name))));
-  const metricItems = (active && !view ? (rows ?? []).slice(0, 12) : view ? [view.item] : [])
-    .filter((item) => (item.source && item.sourceType === "github") || item.sourceUrl?.startsWith("https://github.com/"));
-  const metricItemsKey = JSON.stringify(metricItems.map(metricKey));
+  const metricRows = (rows ?? []).filter(hasGitHubMetrics);
+  const metrics = useVisibleMetrics<Metrics>(inventoryTable, active && !view && !!metricRows.length,
+    JSON.stringify(metricRows.map(metricKey)), (key, signal) => {
+      const item = metricRows.find((row) => metricKey(row) === key);
+      return item ? request<Metrics>("inventoryMetrics", { scope: item.scope, name: item.name }, signal)
+        : Promise.resolve({ installs: null, stars: null });
+    }, (value) => value.stars === null, { installs: null, stars: null });
   const item = view?.item;
   const detailItem = view?.mode === "detail" ? item : undefined;
-  const selectedMetrics = detailItem && metrics[metricKey(detailItem)];
+  const detailKey = detailItem && metricKey(detailItem);
+  const selectedMetrics = detailKey && (detailMetrics?.key === detailKey ? detailMetrics.value : metrics[detailKey]);
   const selectedSource = detailItem?.sourceUrl ?? (detailItem?.sourceType === "github" && detailItem.source
     ? `https://github.com/${detailItem.source}.git` : undefined);
   const selectedRef = detailItem && selectedSource ? {
@@ -153,7 +168,7 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
     name: detailItem.renamedFrom ?? detailItem.name, ref: detailItem.lockEntry?.ref, path: detailItem.lockEntry?.skillPath,
   } : undefined;
 
-  useEffect(() => { setFilter("all"); }, [folderUri]);
+  useEffect(() => { setFilter("all"); navigate(); }, [folderUri]);
 
   useEffect(() => {
     if (!navigation) return;
@@ -166,8 +181,7 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
-    setSnapshot({ key: context, data: emptyData });
-    navigate();
+    setSnapshot((previous) => previous.key === context ? previous : { key: context, data: emptyData });
 
     function store(scope: ScopeKind, value: ScopeData) {
       if (controller.signal.aborted) return;
@@ -224,41 +238,17 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
   }, [hostReady, context, folderUri, checkEpoch, onCounts]);
 
   useEffect(() => {
-    if (!active || !detailItem || !hasFiles(detailItem)) return;
+    if (!active || !detailItem || !detailKey || !hasGitHubMetrics(detailItem)) return;
     const controller = new AbortController();
-    void request<PreviewFile[]>("inventoryFiles", { scope: detailItem.scope, name: detailItem.name }, controller.signal)
-      .then((paths) => {
-        if (!controller.signal.aborted) setFiles({ item: detailItem, paths });
-      }, (failure) => {
-        if (!controller.signal.aborted) setError(messageFor(failure));
-      });
+    pollMissingMetric<Metrics>(controller.signal,
+      () => request<Metrics>("inventoryMetrics", { scope: detailItem.scope, name: detailItem.name }, controller.signal),
+      (value) => setDetailMetrics({ key: detailKey, value }),
+      (value) => value.stars === null, { installs: null, stars: null });
     return () => controller.abort();
-  }, [active, detailItem, context]);
+  }, [active, detailItem, detailKey, context]);
 
   useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    void (async () => {
-      // A small, sequential request window keeps inventory open fast even in very large workspaces.
-      for (const item of metricItems) {
-        if (controller.signal.aborted) break;
-        const key = metricKey(item);
-        if (latestMetrics.current[key]) continue;
-        try {
-          const value = await request<Metrics>("inventoryMetrics", { scope: item.scope, name: item.name }, controller.signal);
-          if (!controller.signal.aborted && value) setMetrics((previous) => ({ ...previous, [key]: value }));
-        } catch {
-          if (!controller.signal.aborted) setMetrics((previous) => ({ ...previous, [key]: { installs: null, stars: null } }));
-        }
-      }
-    })();
-    return () => controller.abort();
-    // The key tracks the item identities rather than the array created during render.
-  }, [active, context, metricItemsKey]);
-
-  useEffect(() => {
-    if (active && (view || wasInDetail.current)) heading.current?.focus();
-    wasInDetail.current = !!view;
+    if (active && view?.mode !== "detail" && view) heading.current?.focus();
   }, [active, view]);
 
   function navigate(next?: View, nextFile = "SKILL.md") {
@@ -276,19 +266,40 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
       copy.status !== "missing" && sameInstallationSource(item, copy));
   }
 
+  function rememberInventory(item: InstalledSkill, action = "skill") {
+    inventoryOrigin.current = { key: action + metricKey(item), scroll: window.scrollY };
+  }
+
   function choose(item: InstalledSkill) {
     setOutcome(undefined);
-    navigate({ mode: item.status !== "missing" && twin(item) ? "copies" : "detail", item, back: "inventory" });
+    rememberInventory(item);
+    navigate({ mode: "detail", item, back: "inventory" });
   }
 
   function backFrom(view: View) {
     if (view.mode === "file" && view.removal) {
-      navigate({ mode: "remove", item: view.item, back: view.back, review: view.removal });
-    } else {
-      const nextBack = view.back === "detail" && twin(view.item) ? "copies" : "inventory";
-      navigate(view.back === "inventory" ? undefined : { mode: view.back, item: view.item, back: nextBack },
-        view.mode === "file" ? view.path : undefined);
+      navigate({ mode: "remove", item: view.item, back: view.back, review: view.removal }, file);
+      return;
     }
+    if (view.back === "detail") {
+      navigate({ mode: "detail", item: view.item, back: outcome ? "outcome" : "inventory" }, file);
+      requestAnimationFrame(() => {
+        if (detailOrigin.current) document.querySelector<HTMLElement>(
+          `[data-installed-action="${CSS.escape(detailOrigin.current)}"]`)?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    navigate();
+    if (view.back === "outcome") {
+      requestAnimationFrame(() => remainingInstallButton.current?.focus());
+      return;
+    }
+    const origin = inventoryOrigin.current;
+    if (origin) requestAnimationFrame(() => {
+      window.scrollTo({ top: origin.scroll, behavior: "instant" });
+      inventoryTable.current?.querySelector<HTMLElement>(`[data-installed-origin="${CSS.escape(origin.key)}"]`)
+        ?.focus({ preventScroll: true });
+    });
   }
 
   async function read<T>(run: (signal: AbortSignal) => Promise<T>, show: (value: T) => void) {
@@ -313,25 +324,28 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
   function inspect(item: InstalledSkill, path: string, back: Location["back"], removal?: RemoveReview) {
     void read(
       (signal) => request<PreviewFileContent>("readInstalled", { scope: item.scope, name: item.name, path }, signal),
-      (content) => navigate({ mode: "file", item, back, path, content, removal }),
+      (content) => navigate({ mode: "file", item, back, path, content, removal }, file),
     );
   }
 
   function reviewUpdate(item: InstalledSkill, back: Location["back"]) {
     if (!canMutate(item)) return;
+    if (back === "inventory") rememberInventory(item, "update");
+    else detailOrigin.current = "update";
     void read(
       (signal) => request<UpdateReview>("reviewUpdate", { scope: item.scope, name: item.name }, signal),
-      (review) => navigate({ mode: "update", item: review.install, back, review }),
+      (review) => navigate({ mode: "update", item: review.install, back, review }, file),
     );
   }
 
   function reviewRemove(item: InstalledSkill, back: Location["back"], agentId = "all") {
     if (!canMutate(item)) return;
+    detailOrigin.current = "remove";
     void read(
       (signal) => request<RemoveReview>("reviewRemove", {
         scope: item.scope, name: item.name, ...(agentId === "all" ? {} : { agentIds: [agentId] }),
       }, signal),
-      (review) => navigate({ mode: "remove", item: review.install, back, review }),
+      (review) => navigate({ mode: "remove", item: review.install, back, review }, file),
     );
   }
 
@@ -397,7 +411,6 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
     && scopeKinds.filter((scope) => scope === "global" || folderUri).every((scope) =>
       checks.data[scope]?.status === "current" && checks.data[scope]?.entries.every((entry) => entry.status === "current"));
   const title = !view ? updatesOnly && !upToDate ? `${scopeLabels[kind]} updates` : "Installed"
-    : view.mode === "copies" ? `${view.item.name} is installed in both scopes`
     : view.mode === "file" ? view.path.split("/").at(-1)
     : view.mode === "update" ? `Review update · ${view.item.name}`
     : view.mode === "remove" ? `Remove ${view.item.name}` : view.item.name;
@@ -405,7 +418,6 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
     : updatesOnly
     ? kind === "workspace" ? "Skills with an update available in the selected workspace." : "Skills with an update available in global scope."
     : kind === "workspace" ? "Skills available in this workspace and on this machine." : "Manage skills installed globally on this machine."
-    : view.mode === "copies" ? "Each installation has its own location and lockfile."
     : view.mode === "file" ? `${view.item.name} · ${describedLocation(view.item)}`
     : view.mode === "remove" ? scopeTitle(view.item.scope.kind)
     : view.mode === "update" && view.review.comparison.status === "available"
@@ -419,7 +431,73 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
   const remainingInstall = priorOther && data[priorOther.scope.kind].inventory?.find((copy) =>
     copy.name === priorOther.name && copy.status !== "missing" && sameInstallationSource(priorOther, copy));
 
+  if (view?.mode === "detail") {
+    const copies = otherInstallation && [view.item, otherInstallation].sort(
+      (left, right) => scopeKinds.indexOf(left.scope.kind) - scopeKinds.indexOf(right.scope.kind),
+    );
+    const otherScope = opposite(view.item.scope.kind);
+    const copyLabel = (copy: InstalledSkill) => `Installed · ${scopeTitle(copy.scope.kind)}`;
+    const crossScope = selectedRef && !copies && data[otherScope].inventory && (otherScope === "global" || !!folder);
+    const canUpdate = updated(view.item);
+    const installOther = crossScope && <Button variant={canUpdate ? "outline" : "default"} size="lg"
+      disabled={busy || otherScope === "workspace" && !trusted}
+      onClick={() => onCatalog({
+        ref: selectedRef, destinationHint: otherScope,
+        existingInstallation: { scope: view.item.scope, agents: view.item.agents },
+      })}>{otherScope === "global" ? "Install globally" : "Install in workspace"}</Button>;
+    return <InstalledInspector key={metricKey(view.item)} item={view.item} upstream={selectedRef} file={file} onSelect={setFile}
+      stars={hasGitHubMetrics(view.item) ? (selectedMetrics || undefined)?.stars : null}
+      installs={hasGitHubMetrics(view.item) ? (selectedMetrics || undefined)?.installs : null}
+      status={<div className="controls installed-inspector-status">
+        {copies ? <>
+          {copies.map((copy) => <Button key={copy.scope.kind} variant="outline" size="sm" disabled={busy}
+            aria-pressed={copy.scope.kind === view.item.scope.kind}
+            onClick={() => {
+              if (copy.scope.kind !== view.item.scope.kind) navigate({ mode: "detail", item: copy, back: "inventory" });
+            }}>{copyLabel(copy)}</Button>)}
+          <span className="quiet">Viewing {scopeTitle(view.item.scope.kind)} files</span>
+        </> : <Badge variant="secondary">{copyLabel(view.item)}</Badge>}
+        {view.item.status !== "tracked" && <Badge variant="outline">{labels[view.item.status]}</Badge>}
+        <span className="quiet">{agentNames(view.item)}</span>
+      </div>}
+      backLabel={view.back === "outcome" ? "Back to removal result" : updatesOnly ? "Back to updates" : "Back to Installed"}
+      onBack={() => backFrom(view)}
+      actions={<>
+        {selectedRef && <Button variant="outline" size="lg" disabled={busy} onClick={() => onCatalog({ ref: selectedRef,
+          ...(view.item.status === "untracked" ? { destinationHint: view.item.scope.kind } : {}),
+        })}>{view.item.status === "untracked" ? "Review and retry" : "View source skill"}</Button>}
+        {canUpdate && installOther}
+        {view.item.agentIds.length > 1 && <label className="field installed-removal-target"><span className="sr-only">Remove from</span>
+          <select value={removeAgent} disabled={busy || !canMutate(view.item)} onChange={(event) => setRemoveAgent(event.target.value)}>
+            <option value="all">Entire installation</option>
+            {view.item.agentIds.map((id) => <option key={id} value={id}>{agentLabels(view.item, [id])}</option>)}
+          </select>
+        </label>}
+        <Button variant="outline" size="lg" className="installed-remove-action" data-installed-action="remove"
+          disabled={busy || !canMutate(view.item)} onClick={() => reviewRemove(view.item, "detail", removeAgent)}>Remove skill</Button>
+      </>}
+      primary={canUpdate ? <Button size="lg" data-installed-action="update" disabled={busy || !canMutate(view.item)}
+        onClick={() => reviewUpdate(view.item, "detail")}>Review update</Button> : installOther}
+      feedback={<>
+        {error && <Notice error title="Installed skills need attention" detail={error} />}
+        {loading && <LoadingPlaceholder label="Loading installation details" kind="document" rows={2} />}
+        {view.item.status === "modified" && <LocalChanges />}
+        {view.item.status === "untracked" && <Notice title="Updates need a tracked source" detail={selectedRef
+          ? "Review the source installation to retry recording this skill."
+          : "This skill has no tracked upstream source."} />}
+      </>} />;
+  }
+
+  const backLabel = view?.mode === "file" && view.removal ? "Back to removal" : view?.back === "detail" ? "Back to skill"
+    : updatesOnly ? "Back to updates" : "Back to Installed";
+  const visibleOutcome = outcome && outcome.folderUri === folderUri ? outcome : undefined;
+
   return <section className="section installed" aria-labelledby="installed-heading">
+    {view ? <BackButton disabled={mutating} onClick={() => backFrom(view)}>{backLabel}</BackButton>
+      : visibleOutcome ? <BackButton onClick={() => setOutcome(undefined)}>Back to inventory</BackButton>
+      : updatesOnly && <BackButton onClick={() => { setUpdatesOnly(false); setOutcome(undefined); navigate(); }}>
+        {upToDate ? "Back to Installed" : "Show all installed"}
+      </BackButton>}
     <div className="section-header installed-heading">
       <div>
         <h2 id="installed-heading" ref={heading} tabIndex={-1}>{title}</h2>
@@ -427,14 +505,10 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
       </div>
       {!view && (!updatesOnly || check?.status === "unavailable") && <Button variant="outline" disabled={checking || mutating}
         onClick={refreshUpdates}>{checking ? "Checking…" : "Refresh updates"}</Button>}
-      {detailItem?.sourceType === "github" && <dl className="installed-detail-metrics">
-        <div><dt>Skills.sh installs</dt><dd><Metric value={selectedMetrics?.installs} /></dd></div>
-        <div><dt><GitHubStars label="GitHub repository stars" /></dt><dd><Metric value={selectedMetrics?.stars} /></dd></div>
-      </dl>}
     </div>
 
     {error && <Notice error title="Installed skills need attention" detail={error} />}
-    {loading && <p role="status" className="quiet">Loading installation details…</p>}
+    {loading && <LoadingPlaceholder label="Loading installation details" kind="document" rows={2} />}
     {!view && <>
       {updatesOnly ? <div className="controls installed-filters">
         <Badge variant="secondary">{upToDate && folder ? "All scopes" : scopeLabels[kind]}</Badge>
@@ -455,16 +529,17 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
       {!folder && <Notice title="No workspace open" detail="Open a folder in VS Code to install or manage workspace skills." />}
       {kind === "workspace" && !trusted && <Notice title="Workspace is in Restricted Mode" detail="Trust this folder to change its installed skills." />}
       {check?.status === "unavailable" && <Notice title="Update check unavailable" detail={check.diagnostics ?? "Try again or inspect the installed files."} />}
-      {outcome && outcome.folderUri === folderUri && <MutationResult outcome={{ ...outcome, other: remainingInstall }}
-        onView={choose} onDismiss={() => setOutcome(undefined)} />}
+      {visibleOutcome && <MutationResult outcome={{ ...visibleOutcome, other: remainingInstall }} trigger={remainingInstallButton}
+        onView={(item) => navigate({ mode: "detail", item, back: "outcome" })} />}
       {data[kind].error && <Notice error title="Could not load installed skills" detail={data[kind].error} />}
-      {!inventory && !data[kind].error && <p role="status" className="quiet">Loading installed skills…</p>}
-      {inventory && updatesOnly && !check && <p role="status" className="quiet">Checking for updates…</p>}
+      {(!inventory && !data[kind].error || inventory && updatesOnly && !check) && <div aria-busy="true">
+        <LoadingPlaceholder label={inventory ? "Checking for updates" : "Loading installed skills"} kind="table" />
+      </div>}
       {upToDate && <h3>All installed skills are up to date.</h3>}
       {!upToDate && rows?.length === 0 && (!updatesOnly || check && check.status !== "unavailable") && <EmptyState
         title={updatesOnly ? "No updates in this view" : filter === "all" ? "No installed skills in this scope" : "No installed skills for this agent"}
         detail={filter === "all" || updatesOnly ? undefined : "Choose another agent or clear the filter."} />}
-      {!!rows?.length && <div className="installed-table-scroll">
+      {!!rows?.length && <div ref={inventoryTable} className="installed-table-scroll">
         <table className="installed-table" aria-label="Installed skills">
           <colgroup><col className="installed-col-skill" /><col className="installed-col-installs" />
             <col className="installed-col-stars" /><col className="installed-col-scope" /><col className="installed-col-agent" />
@@ -474,22 +549,22 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
           <tbody>{rows.map((item) => {
             const counts = metrics[metricKey(item)];
             const entry = entries.get(item.name);
-            return <tr key={item.name}>
+            return <tr key={item.name} data-metric-key={hasGitHubMetrics(item) ? metricKey(item) : undefined}>
               <th scope="row">
                 <Button variant="ghost" className="installed-row-link" aria-label={`${item.name}, ${agentNames(item)}`}
-                  disabled={mutating} onClick={() => choose(item)}>
+                  disabled={mutating} data-installed-origin={"skill" + metricKey(item)} onClick={() => choose(item)}>
                   <strong>{item.name}</strong><small>{item.source ?? "No upstream source"}</small>
                 </Button>
               </th>
-              <td className="installed-metric" data-column="Installs"><Metric value={counts?.installs} /></td>
-              <td className="installed-metric" data-column="GitHub stars"><Metric value={counts?.stars} /></td>
+              <td className="installed-metric" data-column="Installs"><Metric value={hasGitHubMetrics(item) ? counts?.installs : null} /></td>
+              <td className="installed-metric" data-column="GitHub stars"><Metric value={hasGitHubMetrics(item) ? counts?.stars : null} /></td>
               <td data-column="Scope">{scopeLabels[item.scope.kind]}</td>
               <td data-column="Agent">{agentNames(item)}</td>
               <td data-column="Status">{labels[item.status]}</td>
               <td data-column="Update">
                 {pendingUpdate(entry) ?
                   <Button variant="outline" size="sm" disabled={busy || !canMutate(item)}
-                    onClick={() => reviewUpdate(item, "inventory")}>Review update</Button>
+                    data-installed-origin={"update" + metricKey(item)} onClick={() => reviewUpdate(item, "inventory")}>Review update</Button>
                   : entry?.status === "unavailable" ?
                     <span className="quiet" title={entry.reason}>Unavailable</span> : <span className="quiet">—</span>}
               </td>
@@ -497,82 +572,6 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
           })}</tbody>
         </table>
       </div>}
-      {updatesOnly && <div><Button variant="outline" onClick={() => { setUpdatesOnly(false); setOutcome(undefined); navigate(); }}>
-        {upToDate ? "Back to Installed" : "Show all installed"}
-      </Button></div>}
-    </>}
-
-    {view?.mode === "copies" && <div className="stack installed-copy-view">
-      <div className="installed-table-scroll">
-        <table className="installed-table installed-copy-table" aria-label="Installation scopes">
-          <thead><tr>{["Scope", "Location", "Agent", "Status"].map((label) => <th key={label} scope="col">{label}</th>)}
-            <th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{[view.item, otherInstallation].filter((copy): copy is InstalledSkill => !!copy)
-            .sort((a, b) => scopeKinds.indexOf(a.scope.kind) - scopeKinds.indexOf(b.scope.kind)).map((copy) => <tr key={copy.scope.kind}>
-              <th scope="row">
-                <strong>{scopeLabels[copy.scope.kind]}</strong>
-                <Button variant="link" className="installed-copy-link" disabled={busy}
-                  onClick={() => navigate({ mode: "detail", item: copy, back: "copies" })}>
-                  Inspect {copy.scope.kind} files
-                </Button>
-              </th>
-              <td data-column="Location">{copy.path ?? "Location unavailable"}</td>
-              <td data-column="Agent">{agentNames(copy)}</td>
-              <td><Badge variant="secondary">{labels[copy.status]}</Badge></td>
-              <td><Button variant="outline" disabled={busy || !canMutate(copy)}
-                onClick={() => reviewRemove(copy, "copies")}>Remove</Button></td>
-            </tr>)}</tbody>
-        </table>
-      </div>
-      <div><Button variant="outline" onClick={() => navigate()}>Back to Installed</Button></div>
-    </div>}
-
-    {view?.mode === "detail" && <>
-      <div className="controls">
-        <Badge variant="secondary">{labels[view.item.status]}</Badge>
-        {updated(view.item) && <Badge variant="outline">Update available</Badge>}
-        {otherInstallation && view.back === "inventory" && <Button variant="link" size="sm"
-          onClick={() => navigate({ mode: "copies", item: view.item, back: "inventory" })}>View both installations</Button>}
-      </div>
-      {view.item.status === "modified" && <LocalChanges />}
-      {view.item.status === "untracked" && <Notice title="Updates need a tracked source" detail={selectedRef
-        ? "Review the source installation to retry recording this skill."
-        : "This skill has no tracked upstream source."} />}
-      {view.item.path && <p className="quiet">{view.item.path}</p>}
-      {hasFiles(view.item) && <div className="controls installed-file-controls">
-        <label className="field">Installed files
-          <select value={file} disabled={busy} onChange={(event) => setFile(event.target.value)}>
-            <option value="SKILL.md">SKILL.md</option>
-            {files?.item === view.item && files.paths.filter((entry) => entry.path !== "SKILL.md").map((entry) =>
-              <option value={entry.path} key={entry.path}>{entry.path}</option>)}
-          </select>
-        </label>
-        <Button variant="outline" disabled={busy} onClick={() => inspect(view.item, file, "detail")}>Inspect file</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => void read(
-          (signal) => request("openInstalled", { scope: view.item.scope, name: view.item.name, path: file }, signal), () => {},
-        )}>Open in VS Code</Button>
-      </div>}
-      {selectedRef && <div className="controls">
-        <Button variant="outline" onClick={() => onCatalog({ ref: selectedRef,
-          ...(view.item.status === "untracked" ? { destinationHint: view.item.scope.kind } : {}),
-        })}>{view.item.status === "untracked" ? "Review and retry" : "View source skill"}</Button>
-        {!otherInstallation && data[opposite(view.item.scope.kind)].inventory && <Button variant="outline" onClick={() => onCatalog({
-          ref: selectedRef, destinationHint: opposite(view.item.scope.kind),
-          existingInstallation: { scope: view.item.scope, agents: view.item.agents },
-        })}>{view.item.scope.kind === "workspace" ? "Install globally" : "Install in workspace"}</Button>}
-      </div>}
-      <div className="controls installed-file-controls">
-        {updated(view.item) && <Button disabled={busy || !canMutate(view.item)}
-          onClick={() => reviewUpdate(view.item, "detail")}>Review update</Button>}
-        {view.item.agentIds.length > 1 && <label className="field">Remove from
-          <select value={removeAgent} disabled={busy || !canMutate(view.item)} onChange={(event) => setRemoveAgent(event.target.value)}>
-            <option value="all">Entire installation</option>
-            {view.item.agentIds.map((id) => <option key={id} value={id}>{agentLabels(view.item, [id])}</option>)}
-          </select>
-        </label>}
-        <Button variant="outline" disabled={busy || !canMutate(view.item)} onClick={() => reviewRemove(view.item, "detail", removeAgent)}>Review removal</Button>
-      </div>
-      <div><Button variant="outline" onClick={() => backFrom(view)}>{view.back === "copies" ? "Back to both installations" : "Back to Installed"}</Button></div>
     </>}
 
     {view?.mode === "file" && <>
@@ -580,7 +579,6 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
       {view.content.kind === "text" ? <pre className="skill-document installed-file-document">{view.content.text}</pre>
         : <Notice title="Preview unavailable" detail="Open this file in VS Code to inspect it." />}
       <div className="controls installed-footer">
-        <Button variant="outline" onClick={() => backFrom(view)}>{view.removal ? "Back to removal" : "Back to skill"}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void read(
           (signal) => request("openInstalled", { scope: view.item.scope, name: view.item.name, path: view.path }, signal), () => {},
         )}>Open in VS Code</Button>
@@ -591,10 +589,7 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
       {view.item.status === "modified" && <LocalChanges />}
       <UpdateComparison comparison={view.review.comparison} />
       <div className="controls installed-footer">
-        <Button variant="outline" disabled={mutating} onClick={() => backFrom(view)}>
-          {view.back === "inventory" ? updatesOnly ? "Back to updates" : "Back to Installed" : "Back to skill"}
-        </Button>
-        <Button disabled={busy || !canMutate(view.item)} onClick={() => void mutate(view)}>{mutating ? "Applying…" : "Apply update"}</Button>
+        <Button aria-busy={mutating} disabled={busy || !canMutate(view.item)} onClick={() => void mutate(view)}>{mutating ? "Applying…" : "Apply update"}</Button>
       </div>
     </>}
 
@@ -617,7 +612,7 @@ export function Installed({ active, hostReady, folder, trusted, navigation, inve
         <Button variant="ghost" disabled={mutating} onClick={() => backFrom(view)}>Cancel</Button>
         {hasFiles(view.item) && <Button variant="outline" disabled={busy}
           onClick={() => inspect(view.item, "SKILL.md", view.back, view.review)}>Review local file</Button>}
-        <Button variant="destructive" disabled={busy || !canMutate(view.item)} onClick={() => void mutate(view)}>
+        <Button variant="destructive" aria-busy={mutating} disabled={busy || !canMutate(view.item)} onClick={() => void mutate(view)}>
           {mutating ? "Removing…" : view.review.effective === "agents" ? "Remove agent links" : `Remove ${view.item.scope.kind} copy`}
         </Button>
       </div>
@@ -655,10 +650,10 @@ function UpdateComparison({ comparison }: { comparison: UpdateReview["comparison
   </div>;
 }
 
-function MutationResult({ outcome, onView, onDismiss }: {
+function MutationResult({ outcome, trigger, onView }: {
   outcome: Outcome;
+  trigger: React.RefObject<HTMLButtonElement | null>;
   onView(item: InstalledSkill): void;
-  onDismiss(): void;
 }) {
   const { result, agentLinks, other } = outcome;
   const title = result.status === "removed" ? agentLinks ? "Agent links removed" : `${scopeLabels[result.scope.kind]} installation removed`
@@ -667,11 +662,10 @@ function MutationResult({ outcome, onView, onDismiss }: {
     : result.status === "failed" ? `Could not change ${result.name}` : `${result.name} was unchanged`;
   const detail = result.reason ?? (result.status === "removed" && other
     ? `${other.name} is still installed in the ${other.scope.kind} scope for ${agentNames(other)}.` : undefined);
-  return <div className="stack">
+  return <div className="stack operation-outcome">
     <Notice title={title} detail={detail} error={result.status === "failed" || result.status === "tracking-failed"} />
     {result.status === "removed" && other && <div className="controls">
-      <Button onClick={() => onView(other)}>View remaining install</Button>
-      <Button variant="outline" onClick={onDismiss}>Back to inventory</Button>
+      <Button ref={trigger} onClick={() => onView(other)}>View remaining install</Button>
     </div>}
   </div>;
 }

@@ -111,6 +111,65 @@ describe("Skills.sh catalog", () => {
     expect((await client.getPublicMetadata(result.skills[0]))).toMatchObject({ stars: 4, audits: null });
   });
 
+  test("shares a repository lookup when a second view asks for the same stars", async () => {
+    const { CatalogClient } = await catalog();
+    const response = Promise.withResolvers<Response>();
+    let calls = 0;
+    const client = new CatalogClient({ fetch: async () => {
+      calls++;
+      return response.promise.then((value) => value.clone());
+    } });
+    const controller = new AbortController();
+    const first = client.getRepositoryStars("Owner/Repo", controller.signal);
+    const second = client.getRepositoryStars("owner/repo");
+    controller.abort(new Error("View changed."));
+    response.resolve(Response.json({ full_name: "owner/repo", private: false, visibility: "public", stargazers_count: 0 }));
+    await expect(first).rejects.toThrow("View changed.");
+    expect(await second).toBe(0);
+    expect(calls).toBe(1);
+  });
+
+  test("uses a GitHub rate-limit response to pause subsequent repository requests", async () => {
+    const { CatalogClient } = await catalog();
+    let calls = 0;
+    const client = new CatalogClient({ fetch: async () => {
+      calls++;
+      return new Response(null, { status: 403, headers: {
+        "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 120),
+      } });
+    } });
+    expect(await Promise.all([
+      client.getRepositoryStars("owner/first"),
+      client.getRepositoryStars("owner/second"),
+      client.getRepositoryStars("owner/third"),
+    ])).toEqual([null, null, null]);
+    expect(calls).toBe(1);
+  });
+
+  test("abandons obsolete queued lookups while allowing a new request for the same repository", async () => {
+    const { CatalogClient } = await catalog();
+    const response = Promise.withResolvers<void>();
+    const paths: string[] = [];
+    const client = new CatalogClient({ fetch: async (input) => {
+      const source = new URL(String(input)).pathname.slice("/repos/".length);
+      paths.push(source);
+      if (source === "owner/active") await response.promise;
+      return Response.json({ full_name: source, private: false, visibility: "public", stargazers_count: 9 });
+    } });
+    const active = client.getRepositoryStars("owner/active");
+    const controller = new AbortController();
+    const skipped = client.getRepositoryStars("owner/skipped", controller.signal);
+    const replaced = client.getRepositoryStars("owner/again", controller.signal);
+    const aborted = Promise.allSettled([skipped, replaced]);
+    controller.abort(new Error("Results changed."));
+    const live = client.getRepositoryStars("owner/live");
+    const retried = client.getRepositoryStars("owner/again");
+    response.resolve();
+    expect((await aborted).map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(await Promise.all([active, live, retried])).toEqual([9, 9, 9]);
+    expect(paths).toEqual(["owner/active", "owner/live", "owner/again"]);
+  });
+
   test("cancels an obsolete query without turning it into a catalog error", async () => {
     const { CatalogClient } = await catalog();
     const controller = new AbortController();

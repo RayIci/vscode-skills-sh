@@ -1,9 +1,11 @@
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
-import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Recommendation } from "../shared/recommendations";
 import { request } from "./bridge";
+import { BackButton } from "./components/BackButton";
+import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { EmptyState, messageFor, Notice } from "./feedback";
@@ -22,7 +24,8 @@ export function Recommendations({ active, onCatalog, onDiscover }: {
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const previous = useRef<HTMLButtonElement | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const previous = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!active) return;
@@ -35,16 +38,17 @@ export function Recommendations({ active, onCatalog, onDiscover }: {
 
   useEffect(() => {
     if (tool) heading.current?.focus();
-    else if (active) previous.current?.focus();
+    else if (active && previous.current) {
+      const row = list.current?.querySelector<HTMLButtonElement>(`[data-recommendation-id="${CSS.escape(previous.current)}"]`);
+      row?.focus({ preventScroll: true });
+    }
   }, [tool, active]);
 
   const categories = [...new Set(items?.map((item) => item.category))];
   const results = items?.filter((item) => !category || item.category === category);
 
   if (tool) return <section className="section" aria-labelledby="recommendation-title">
-    <Button className="justify-self-start" variant="ghost" onClick={() => { setTool(undefined); setFailure(""); }}>
-      <ArrowLeft data-icon="inline-start" />Back to {category || "recommendations"}
-    </Button>
+    <BackButton onClick={() => { setTool(undefined); setFailure(""); }}>Back to {category || "recommendations"}</BackButton>
     <div className="section-header">
       <div><h2 id="recommendation-title" tabIndex={-1} ref={heading}>{tool.title}</h2>
         <div className="controls"><Badge variant="outline">Tool</Badge><Badge variant="outline">{tool.category}</Badge></div>
@@ -69,7 +73,7 @@ export function Recommendations({ active, onCatalog, onDiscover }: {
       <Notice error title="Recommendations unavailable" detail={failure} />
       <Button className="justify-self-start" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
     </div>}
-    {!items && !failure && <p className="quiet" role="status">Loading recommendations…</p>}
+    {!items && !failure && <div aria-busy="true"><LoadingPlaceholder label="Loading recommendations" /></div>}
     {items?.length === 0 && <div className="quiet-empty">
       <EmptyState title="No recommendations yet" detail="Browse the Skills.sh catalog while the curated list is being prepared." />
       <Button size="lg" onClick={onDiscover}>Discover skills</Button>
@@ -83,10 +87,10 @@ export function Recommendations({ active, onCatalog, onDiscover }: {
           </Toggle>
         ))}
       </ToggleGroup>
-      <ul className="rows" aria-label="Recommendations">
+      <ul className="rows" aria-label="Recommendations" ref={list}>
         {results?.map((item) => <li key={item.id}>
-          <button className="skill-row recommendation-row" type="button" onClick={(event) => {
-            previous.current = event.currentTarget;
+          <button className="skill-row recommendation-row" type="button" data-recommendation-id={item.id} onClick={() => {
+            previous.current = item.id;
             if (item.kind === "tool") setTool(item);
             else onCatalog({ ref: item.skill, title: item.title, summary: item.description });
           }}>

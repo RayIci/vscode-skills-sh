@@ -21,6 +21,7 @@ const tabLabels: Record<Tab, string> = {
 const themeLabels: Record<ThemeMode, string> = {
   vscode: "Match VS Code", light: "Light", dark: "Dark",
 };
+type DiscoverOrigin = { tab: Exclude<Tab, "discover">; control: HTMLElement | null; scroll: number };
 
 export function App() {
   const [view, setView] = useState(initialView);
@@ -32,6 +33,7 @@ export function App() {
   const [installedRoute, setInstalledRoute] = useState<{ scope: Scope["kind"]; updatesOnly: boolean }>();
   const [externalSkill, setExternalSkill] = useState<SkillSelection>();
   const [discoverRequest, setDiscoverRequest] = useState<{ mode: "catalog" | "repository" }>();
+  const [origin, setOrigin] = useState<DiscoverOrigin>();
   const [inventoryEpoch, setInventoryEpoch] = useState(0);
 
   useEffect(() => onState((state) => {
@@ -48,14 +50,37 @@ export function App() {
   }
 
   function openSkill(skill: SkillSelection) {
+    rememberDiscoverOrigin();
+    setDiscoverRequest(undefined);
     setExternalSkill(skill);
     selectTab("discover");
   }
 
   function openDiscover(mode: "catalog" | "repository") {
+    rememberDiscoverOrigin();
     setExternalSkill(undefined);
     setDiscoverRequest({ mode });
     selectTab("discover");
+  }
+
+  function rememberDiscoverOrigin() {
+    if (view.tab === "discover") return;
+    setOrigin({
+      tab: view.tab, scroll: window.scrollY,
+      control: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    });
+  }
+
+  function returnToOrigin() {
+    if (!origin) return;
+    setExternalSkill(undefined);
+    setDiscoverRequest(undefined);
+    setOrigin(undefined);
+    selectTab(origin.tab);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: origin.scroll, behavior: "instant" });
+      if (origin.control?.isConnected) origin.control.focus({ preventScroll: true });
+    });
   }
 
   const folder = folders.find((item) => item.uri === view.folderUri) ?? folders[0];
@@ -72,6 +97,7 @@ export function App() {
   }
 
   function openInstalled(scope: Scope) {
+    setOrigin(undefined);
     setInstalledRoute({ scope: scope.kind, updatesOnly: false });
     setView((previous) => ({ ...previous, tab: "installed", ...(scope.kind === "workspace" ? { folderUri: scope.folderUri } : {}) }));
   }
@@ -134,7 +160,9 @@ export function App() {
           {tabs.map((tab) => <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="discover" keepMounted>
-          <Discover active={view.tab === "discover"} query={view.query} onQuery={(query) => setView((old) => ({ ...old, query }))}
+          <Discover active={view.tab === "discover"} origin={origin && {
+            label: `Back to ${origin.tab === "recommendations" ? "recommendations" : tabLabels[origin.tab]}`, onBack: returnToOrigin,
+          }} query={view.query} onQuery={(query) => setView((old) => ({ ...old, query }))}
             folders={folders} folder={folder} trusted={trusted} externalSkill={externalSkill} discoverRequest={discoverRequest}
             onInstalled={invalidateInventory} onViewInstalled={openInstalled} />
         </TabsContent>

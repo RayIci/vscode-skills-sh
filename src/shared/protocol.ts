@@ -4,7 +4,7 @@ const themes = ["vscode", "light", "dark"] as const;
 export type ThemeMode = (typeof themes)[number];
 
 export const requests = [
-  "search", "repository", "metadata", "preview", "previewFile", "closePreview",
+  "search", "repository", "metadata", "preview", "previewFile", "openPreviewFile", "closePreview",
   "agents", "inventory", "inventoryMetrics", "check", "reviewInstall", "install", "reviewUpdate",
   "update", "reviewRemove", "remove", "inventoryFiles", "readInstalled", "openInstalled", "openExternal",
   "readSaved", "save", "previewCollection", "reviewCollection", "installCollection",

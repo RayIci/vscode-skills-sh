@@ -1,6 +1,6 @@
 const SKILLS_SH = "https://www.skills.sh";
 const GITHUB_API = "https://api.github.com";
-const METADATA_CACHE_MS = 5 * 60_000;
+const METADATA_CACHE_MS = 30 * 60_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const ownerPattern = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 const repositoryPattern = /^(?!\.{1,2}$)[a-z0-9_.-]{1,100}$/i;
@@ -46,6 +46,7 @@ export interface PublicMetadata {
 type RepositoryMetadata = Pick<PublicMetadata, "visibility" | "stars">;
 type MetadataSubject = Pick<CatalogSkill, "source" | "skillName"> & Partial<Pick<CatalogSkill, "id">>;
 type Fetcher = (input: URL, init: RequestInit) => Promise<Response>;
+const unknownRepository: RepositoryMetadata = { visibility: "unknown", stars: null };
 
 interface CatalogOptions {
   fetch?: Fetcher;
@@ -181,10 +182,19 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+type RepositoryRequest = {
+  result: Promise<RepositoryMetadata>;
+  controller: AbortController;
+  consumers: number;
+};
+
 export class CatalogClient {
   private readonly fetch: Fetcher;
   private readonly env: NodeJS.ProcessEnv;
   private readonly repositories = new Map<string, { value: RepositoryMetadata; expires: number }>();
+  private readonly repositoryRequests = new Map<string, RepositoryRequest>();
+  private githubQueue = Promise.resolve();
+  private githubRetryAt = 0;
 
   constructor(options: CatalogOptions = {}) {
     this.fetch = options.fetch ?? globalThis.fetch;
@@ -209,9 +219,13 @@ export class CatalogClient {
   }
 
   async getRepositoryStars(source: string, signal?: AbortSignal): Promise<number | null> {
+    return (await this.getRepositoryMetadata(source, signal)).stars;
+  }
+
+  async getRepositoryMetadata(source: string, signal?: AbortSignal): Promise<RepositoryMetadata> {
     signal?.throwIfAborted();
     const repository = githubRepository(source);
-    return repository ? (await this.repository(repository, signal)).stars : null;
+    return repository ? this.repository(repository, signal) : unknownRepository;
   }
 
   async getPublicMetadata(skill: MetadataSubject, signal?: AbortSignal): Promise<PublicMetadata> {
@@ -243,12 +257,51 @@ export class CatalogClient {
     const key = source.toLowerCase();
     const cached = this.repositories.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
+    const pending = this.repositoryRequests.get(key) ?? this.enqueueRepository(source, key);
+    pending.consumers++;
+    return new Promise((resolve, reject) => {
+      const release = () => {
+        signal?.removeEventListener("abort", abort);
+        pending.consumers--;
+        if (pending.consumers === 0 && this.repositoryRequests.get(key) === pending) {
+          this.repositoryRequests.delete(key);
+          pending.controller.abort();
+        }
+      };
+      const abort = () => { release(); reject(signal?.reason); };
+      signal?.addEventListener("abort", abort, { once: true });
+      void pending.result.then((result) => {
+        if (signal?.aborted) return;
+        release();
+        resolve(result);
+      }, (failure) => {
+        if (signal?.aborted) return;
+        release();
+        reject(failure);
+      });
+    });
+  }
+
+  private enqueueRepository(source: string, key: string) {
+    const controller = new AbortController();
+    const result = this.githubQueue.then(() => this.loadRepository(source, key, controller.signal)).finally(() => {
+      if (this.repositoryRequests.get(key)?.controller === controller) this.repositoryRequests.delete(key);
+    });
+    const pending = { result, controller, consumers: 0 };
+    this.repositoryRequests.set(key, pending);
+    this.githubQueue = result.then(() => {}, () => {});
+    return pending;
+  }
+
+  private async loadRepository(source: string, key: string, signal: AbortSignal): Promise<RepositoryMetadata> {
+    signal.throwIfAborted();
+    if (this.githubRetryAt > Date.now()) return unknownRepository;
     let value: RepositoryMetadata;
     try {
       value = parseRepository(await this.request(new URL(`/repos/${source}`, GITHUB_API), signal), source);
     } catch {
-      signal?.throwIfAborted();
-      value = { visibility: "unknown", stars: null };
+      signal.throwIfAborted();
+      value = unknownRepository;
     }
     this.repositories.set(key, {
       value, expires: Date.now() + (value.visibility === "unknown" ? 30_000 : METADATA_CACHE_MS),
@@ -260,6 +313,18 @@ export class CatalogClient {
     return value;
   }
 
+  private observeGitHubLimit(response: Response) {
+    const exhausted = response.headers.get("x-ratelimit-remaining") === "0";
+    const retry = response.headers.get("retry-after");
+    if (!exhausted && response.status !== 429 && (response.status !== 403 || !retry)) return;
+    const now = Date.now();
+    const reset = exhausted ? Number(response.headers.get("x-ratelimit-reset")) * 1000 : 0;
+    const after = retry ? (/^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry)) : 0;
+    this.githubRetryAt = Math.max(this.githubRetryAt, Number.isFinite(reset) ? reset : 0,
+      Number.isFinite(after) ? after : 0, now + 1000);
+    if (this.githubRetryAt === now + 1000 && !response.ok) this.githubRetryAt = now + 60_000;
+  }
+
   private async request(url: URL, signal?: AbortSignal): Promise<unknown> {
     const timeout = AbortSignal.timeout(5_000);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -268,6 +333,7 @@ export class CatalogClient {
         signal: combined, redirect: "error",
         headers: { accept: "application/json", "user-agent": "vscode-skills-manager" },
       });
+      if (url.origin === GITHUB_API) this.observeGitHubLimit(response);
       if (!response.ok) {
         void response.body?.cancel().catch(() => undefined);
         const limited = response.status === 429

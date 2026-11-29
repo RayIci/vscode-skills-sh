@@ -1,38 +1,44 @@
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import { ArrowLeft, FileText, Folder, Plus, ShieldCheck, Star } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Plus, ShieldCheck, Star } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { PublicMetadata } from "../host/catalog";
-import type { PreviewFile, PreviewFileContent, SkillPreview } from "../host/preview";
+import type { PreviewFileContent, SkillPreview } from "../host/preview";
 import type { SavedAction, SavedState } from "../host/saved";
 import { request } from "./bridge";
+import { BackButton } from "./components/BackButton";
+import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
-import { countLabel, GitHubStarCount, GitHubStars, messageFor, Notice } from "./feedback";
+import { countLabel, GitHubStarCount, messageFor, Notice } from "./feedback";
+import { SkillAudit, SkillInspector } from "./SkillInspector";
 import { skillKey, type SkillSelection } from "./skill-types";
+import { pollMissingMetric } from "./use-visible-metrics";
 
 export type SkillView = "summary" | "files" | "audit" | "collection";
 
 interface Props {
+  active: boolean;
   skill: SkillSelection;
   stars?: number | null;
   view: SkillView;
   savedState?: SavedState;
   savedError: string;
   openButton: RefObject<HTMLButtonElement | null>;
+  installButton: RefObject<HTMLButtonElement | null>;
   onOpen(): void;
   onSaved(state: SavedState): void;
   onRetrySaved(): void;
   onView(view: SkillView): void;
   onBack(): void;
+  backLabel: string;
   onInstall(): void;
 }
 
-const providerNames: Record<string, string> = { ath: "Gen Agent Trust Hub", socket: "Socket", snyk: "Snyk" };
-
-export function SkillReview({ skill, stars, view, savedState, savedError, openButton, onOpen,
-  onSaved, onRetrySaved, onView, onBack, onInstall }: Props) {
+export function SkillReview({ active, skill, stars, view, savedState, savedError, openButton, installButton, onOpen,
+  onSaved, onRetrySaved, onView, onBack, backLabel, onInstall }: Props) {
   const [metadata, setMetadata] = useState<PublicMetadata>();
+  const [directStars, setDirectStars] = useState<number | null>();
   const [preview, setPreview] = useState<SkillPreview>();
   const [previewError, setPreviewError] = useState("");
   const [fileError, setFileError] = useState("");
@@ -46,17 +52,30 @@ export function SkillReview({ skill, stars, view, savedState, savedError, openBu
   const [saveError, setSaveError] = useState("");
   const reading = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const fileHeading = useRef<HTMLHeadingElement>(null);
-  const documentPreview = useRef<HTMLPreElement>(null);
+  const auditTrigger = useRef<HTMLButtonElement>(null);
+  const collectionTrigger = useRef<HTMLButtonElement>(null);
   const key = skillKey(skill.ref);
   const favorite = savedState?.favorites.some((entry) => skillKey(entry) === key) ?? false;
+  const hasStars = typeof stars === "number" || typeof directStars === "number";
 
   useEffect(() => {
+    if (!active || view !== "audit" || metadata) return;
     const controller = new AbortController();
     void request<PublicMetadata>("metadata", { skill: skill.ref, catalogId: skill.catalog?.id }, controller.signal)
-      .then(setMetadata, () => {});
+      .then(setMetadata, () => {
+        if (!controller.signal.aborted) setMetadata({ visibility: "unknown", stars: null, audits: null, catalogUrl: null });
+      });
     return () => controller.abort();
-  }, [skill]);
+  }, [active, view, skill, metadata]);
+
+  useEffect(() => {
+    if (!active || hasStars || view === "audit" || view === "collection") return;
+    const controller = new AbortController();
+    pollMissingMetric(controller.signal,
+      () => request<number | null>("metadata", { sourceOnly: skill.ref.sourceId }, controller.signal), setDirectStars,
+      (count) => count === null && skill.ref.source.startsWith("https://github.com/"), null);
+    return () => controller.abort();
+  }, [active, hasStars, view, skill.ref.source, skill.ref.sourceId]);
 
   useEffect(() => {
     if (!preview) return;
@@ -148,13 +167,17 @@ export function SkillReview({ skill, stars, view, savedState, savedError, openBu
   }
 
   const title = skill.title ?? skill.ref.name;
-  const summary = preview?.summary ?? skill.summary ?? (loading ? "Loading the skill summary…" : "Summary unavailable. Review SKILL.md for skill instructions.");
+  const summary = preview?.summary ?? skill.summary;
+  const summaryContent = summary ? <p>{summary}</p> : loading
+    ? <LoadingPlaceholder label="Loading the skill summary" kind="document" rows={2} />
+    : <p>Summary unavailable. Review SKILL.md for skill instructions.</p>;
   const repositoryUrl = skill.repositoryUrl ?? (/^https?:\/\//u.test(skill.ref.source)
     ? skill.ref.source.split("#")[0]?.replace(/\.git$/u, "") : undefined);
   const installCount = skill.catalog?.installs;
-  const starCount = metadata?.stars ?? (stars !== undefined ? stars : metadata?.stars);
+  const starCount = metadata?.stars ?? stars ?? directStars ??
+    (metadata?.stars === null || stars === null || directStars === null ? null : undefined);
 
-  const favoriteButton = <Button variant="outline" size="lg" disabled={saving || !savedState}
+  const favoriteButton = <Button className="favorite-toggle" variant="outline" size="lg" disabled={saving || !savedState}
     aria-label={favorite ? "Remove from favorites" : "Save skill"} aria-pressed={favorite}
     onClick={() => void save({ type: favorite ? "favorite.remove" : "favorite.add", skill: skill.ref })}>
     <Star data-icon="inline-start" fill={favorite ? "currentColor" : "none"}
@@ -162,9 +185,11 @@ export function SkillReview({ skill, stars, view, savedState, savedError, openBu
     {favorite ? "Saved" : "Save skill"}
   </Button>;
 
-  const auditLink = metadata?.catalogUrl && <Button variant="outline" size="lg" onClick={() => openExternal(metadata.catalogUrl!)}>
-    Open on Skills.sh
-  </Button>;
+  function backToFiles(trigger: RefObject<HTMLButtonElement | null>) {
+    setSaveError("");
+    onView("files");
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
 
   const actionError = saveError && <Notice error title="Could not complete the action" detail={saveError} />;
   const feedback = actionError || (saveResult && <span className="quiet" role="status">{saveResult}</span>);
@@ -177,7 +202,7 @@ export function SkillReview({ skill, stars, view, savedState, savedError, openBu
       </div>
       <div className="skill-summary-text">
         <h4 className="compact-summary-label">Summary</h4>
-        <p>{summary}</p>
+        {summaryContent}
       </div>
       <div className="counts summary-metrics" aria-label="Skill metrics">
         <span className="metric">{countLabel(installCount, "installs")}</span>
@@ -191,103 +216,64 @@ export function SkillReview({ skill, stars, view, savedState, savedError, openBu
 
   if (view === "collection" && savedState) {
     return <CollectionPicker skill={skill} state={savedState} heading={heading} busy={saving} error={saveError}
-      onCancel={() => { setSaveError(""); onView("files"); }}
+      onCancel={() => backToFiles(collectionTrigger)}
       onSave={async (action, collection) => {
-        if (await save(action, `Added to ${collection}.`)) onView("files");
+        if (await save(action, `Added to ${collection}.`)) backToFiles(collectionTrigger);
       }} />;
   }
 
   if (view === "audit") {
-    return <article className="section standalone-skill">
-      <Button variant="ghost" className="justify-self-start" onClick={() => onView("files")}><ArrowLeft data-icon="inline-start" />Back to files</Button>
-      <div className="skill-heading">
-        <h2 ref={heading} tabIndex={-1}>Security audit</h2>
-        <p className="quiet">{title} · {skill.ref.sourceId}</p>
-      </div>
-      {metadata?.audits?.length ? <ul className="rows audit-rows" aria-label="Published audit results">
-        {metadata.audits.map((audit) => <li className="skill-row" key={audit.provider}>
-          <span className="row-primary"><strong>{providerNames[audit.provider] ?? audit.provider}</strong>
-            {audit.analyzedAt && <small>{audit.analyzedAt.slice(0, 10)}</small>}
-          </span>
-          <span className="quiet">{audit.risk}</span>
-          {audit.url && <Button variant="outline" size="sm" onClick={() => openExternal(audit.url!)}>Open report</Button>}
-        </li>)}
-      </ul> : <Notice title="Published audit results are unavailable" detail="Try the skill’s listing on Skills.sh if a listing is available." />}
-      <div className="controls">{auditLink}</div>
-      {actionError}
-    </article>;
+    return <SkillAudit name={`${title} · ${skill.ref.sourceId}`} metadata={metadata} loading={!metadata}
+      heading={heading} onBack={() => backToFiles(auditTrigger)} onOpen={openExternal} feedback={actionError} />;
   }
 
-  return <article className="section standalone-skill">
-    <Button variant="ghost" className="justify-self-start" onClick={onBack}><ArrowLeft data-icon="inline-start" />Back to results</Button>
-    <div className="review-heading">
-      <div className="skill-heading">
-        <h2 ref={heading} tabIndex={-1}>{title}</h2>
-        <p className="quiet">{skill.ref.sourceId}</p>
-      </div>
-      <dl className="review-metrics">
-        <div><dd>{installCount == null ? "—" : compact(installCount)}</dd><dt>Skills.sh installs</dt></div>
-        <div><dd>{starCount == null ? "—" : compact(starCount)}</dd><dt><GitHubStars label="GitHub repository stars" /></dt></div>
-      </dl>
-    </div>
-    <div className="review-summary"><h3>Summary</h3><p>{summary}</p></div>
-    <div className="skill-actions review-actions">
-      <div className="controls">
-        <Button variant="outline" size="lg" disabled={!preview} onClick={() => {
-          void chooseFile("SKILL.md");
-          documentPreview.current?.scrollTo({ top: 0, left: 0, behavior: "instant" });
-          fileHeading.current?.focus({ preventScroll: true });
-          fileHeading.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
-        }}><FileText data-icon="inline-start" />Review SKILL.md</Button>
-        <Button variant="outline" size="lg" onClick={() => onView("audit")}>
-          <ShieldCheck data-icon="inline-start" />View audit
-        </Button>
-        {favoriteButton}
-        <Button variant="outline" size="lg" disabled={saving || !savedState} onClick={() => {
-          setSaveError("");
-          setSaveResult("");
-          onView("collection");
-        }}><Plus data-icon="inline-start" />Add to collection</Button>
-      </div>
-      <Button size="lg" onClick={onInstall}>Install skill</Button>
-    </div>
-    {savedError && <div className="controls">
-      <Notice error title="Could not load your saved skills and collections" detail={savedError} />
-      <Button variant="outline" onClick={onRetrySaved}>Reload saved items</Button>
-    </div>}
-    {feedback}
-    {(previewError || fileError) && <div className="controls">
-      <Notice error title="File preview unavailable" detail={fileError || previewError} />
-      <Button variant="outline" onClick={refreshFiles}>Reload skill files</Button>
-    </div>}
-    <div className="skill-file-grid">
-      <section className="detail review-panel">
-        <h3>Skill files</h3>
-        {loading && <p className="quiet" role="status">Loading skill files…</p>}
-        {preview && <FileTree files={preview.files} selected={filePath} onSelect={(path) => void chooseFile(path)} />}
-      </section>
-      <section className="detail review-panel review-document">
-        <h3 ref={fileHeading} tabIndex={-1}>{filePath}</h3>
-        {preview && <p className="quiet review-revision" title={preview.skillPath}>{preview.skillPath} · {preview.revision.slice(0, 10)}</p>}
-        {loadingFile ? <p className="quiet" role="status">Loading {filePath}…</p> :
-          document?.name === filePath && (document.content.kind === "text"
-            ? <pre ref={documentPreview} className="skill-document">{document.content.text}</pre>
-            : <p className="quiet">This file cannot be previewed ({document.content.kind}).</p>)}
-      </section>
-      <section className="detail review-panel">
-        <h3>Security audit</h3>
-        <strong>Provider reports</strong>
-        <p className="quiet">Review the findings published by Skills.sh and its audit partners.</p>
-        {repositoryUrl && <Button variant="outline" size="lg" className="justify-self-start" onClick={() => openExternal(repositoryUrl)}>
-          Open repository
-        </Button>}
-      </section>
-    </div>
-  </article>;
-}
-
-function compact(value: number) {
-  return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return <SkillInspector title={title} source={skill.ref.sourceId} summary={summaryContent} stars={starCount}
+    installs={installCount} backLabel={backLabel} onBack={onBack} heading={heading}
+    files={{
+      paths: preview?.files,
+      listing: !preview && !previewError,
+      reading: loadingFile,
+      selected: filePath,
+      content: document?.name === filePath ? document.content : undefined,
+      revision: preview && { title: preview.skillPath, label: `${preview.skillPath} · ${preview.revision.slice(0, 10)}` },
+      onSelect: (path) => void chooseFile(path),
+      onOpen: (path) => {
+        if (!preview) return;
+        setSaveError("");
+        void request("openPreviewFile", { id: preview.id, path }).catch((failure) => setSaveError(messageFor(failure)));
+      },
+    }}
+    actions={<>
+      <Button ref={auditTrigger} variant="outline" size="lg" onClick={() => onView("audit")}>
+        <ShieldCheck data-icon="inline-start" />View audit
+      </Button>
+      {favoriteButton}
+      <Button ref={collectionTrigger} variant="outline" size="lg" disabled={saving || !savedState} onClick={() => {
+        setSaveError("");
+        setSaveResult("");
+        onView("collection");
+      }}><Plus data-icon="inline-start" />Add to collection</Button>
+    </>}
+    primary={<Button ref={installButton} size="lg" onClick={onInstall}>Install skill</Button>}
+    feedback={<>
+      {savedError && <div className="controls">
+        <Notice error title="Could not load your saved skills and collections" detail={savedError} />
+        <Button variant="outline" onClick={onRetrySaved}>Reload saved items</Button>
+      </div>}
+      {feedback}
+      {(previewError || fileError) && <div className="controls">
+        <Notice error title="File preview unavailable" detail={fileError || previewError} />
+        <Button variant="outline" onClick={refreshFiles}>Reload skill files</Button>
+      </div>}
+    </>}
+    aside={<>
+      <h3>Security audit</h3>
+      <strong>Provider reports</strong>
+      <p className="quiet">Review the findings published by Skills.sh and its audit partners.</p>
+      {repositoryUrl && <Button variant="outline" size="lg" className="justify-self-start" onClick={() => openExternal(repositoryUrl)}>
+        Open repository
+      </Button>}
+    </>} />;
 }
 
 function CollectionPicker({ skill, state, heading, busy, error, onCancel, onSave }: {
@@ -312,9 +298,7 @@ function CollectionPicker({ skill, state, heading, busy, error, onCancel, onSave
   const back = creating ? () => setCreating(false) : onCancel;
 
   return <article className="section standalone-skill">
-    <Button variant="ghost" className="justify-self-start" disabled={busy} onClick={back}>
-      <ArrowLeft data-icon="inline-start" />{creating ? "Back to collections" : "Back to skill"}
-    </Button>
+    <BackButton disabled={busy} onClick={back}>{creating ? "Back to collections" : "Back to skill"}</BackButton>
     <div className="skill-heading">
       <h2 ref={heading} tabIndex={-1}>{creating ? "Create collection" : "Add to collection"}</h2>
       <p className="quiet">{skill.title ?? skill.ref.name} · {skill.ref.sourceId}</p>
@@ -352,37 +336,4 @@ function CollectionPicker({ skill, state, heading, busy, error, onCancel, onSave
       </div>
     </form>
   </article>;
-}
-
-interface TreeNode {
-  children: Map<string, TreeNode>;
-  file?: PreviewFile;
-}
-
-function FileTree({ files, selected, onSelect }: { files: PreviewFile[]; selected: string; onSelect(path: string): void }) {
-  const tree = useMemo(() => {
-    const root: TreeNode = { children: new Map() };
-    for (const file of files) {
-      let node = root;
-      for (const part of file.path.split("/")) {
-        const next = node.children.get(part) ?? { children: new Map() };
-        node.children.set(part, next);
-        node = next;
-      }
-      node.file = file;
-    }
-    return root;
-  }, [files]);
-
-  function render(node: TreeNode) {
-    return <ul>
-      {[...node.children].map(([name, child]) => <li key={name}>
-        {child.file && child.children.size === 0 ? <Button variant="ghost" size="sm" aria-pressed={selected === child.file.path}
-          aria-label={child.file.path} onClick={() => onSelect(child.file!.path)}><FileText data-icon="inline-start" />{name}</Button>
-          : <details open><summary><Folder size={14} aria-hidden="true" />{name}</summary>{render(child)}</details>}
-      </li>)}
-    </ul>;
-  }
-
-  return <nav className="skill-tree" aria-label="Skill files">{render(tree)}</nav>;
 }

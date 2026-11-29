@@ -1,6 +1,6 @@
 # Installed skill inspection and navigation
 
-The editable Penpot file contains eight draft boards for this revision. Start with **Draft · Installed workspace list** or **Draft · Installed global list** to see the update column and the scoped file inspector. **Draft · Discover file tree** shows the matching source inspector and collection navigation.
+The editable Penpot file contains the boards for this revision. Start with **Installed · Workspace inventory** or **Installed · Global inventory with updates**. The two **Installed skill** boards with both scopes show how switching the active copy changes the files and actions. **Discover · File inspector** shows the source inspector and collection navigation. The narrow inspector, nine loading boards, and **Motion and loading handoff** cover smaller editors and feedback states. [Editable design](../../../design/penpot/skills-manager.penpot)
 
 ## Shared skill page
 
@@ -18,6 +18,6 @@ Use a dedicated **Update** column alongside **Status** in each scope's inventory
 
 Show an outline star next to GitHub star counts and labels. Distinguish a pending lookup from an unavailable count and continue to use the filled star to identify favorites.
 
-## Approach
+## Loading and motion
 
-Sharing the file inspector gives Discover and Installed the same keyboard and file-opening interactions. The data source and actions depend on whether the page shows the installed copy or a Git snapshot. Restyling the separate installed view would preserve the current independent file picker and make the same interactions harder to keep aligned.
+Use shadcn/ui skeletons that match the rows, file tree, preview, form fields, or metrics they replace. Keep existing results visible during refresh. Animate anchored menus for 160 ms, completed operations for 140 ms, and favorite and scope selection colors for 120 ms. Honor reduced motion by making these states and skeletons static.

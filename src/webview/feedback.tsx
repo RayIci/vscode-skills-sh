@@ -1,6 +1,7 @@
 import { Star } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./components/ui/empty";
+import { Skeleton } from "./components/ui/skeleton";
 
 export function Notice({ title, detail, error = false }: { title: string; detail?: string; error?: boolean }) {
   return <Alert variant={error ? "destructive" : "default"} role={error ? "alert" : "status"}>
@@ -27,5 +28,9 @@ export function GitHubStars({ label = "GitHub stars" }: { label?: string }) {
 }
 
 export function GitHubStarCount({ value }: { value: number | null | undefined }) {
-  return <span className="metric"><GitHubStars label={value === undefined ? "Loading GitHub stars" : countLabel(value, "GitHub stars")} /></span>;
+  if (value === undefined) return <span className="metric github-stars">
+    <Star size={14} aria-hidden="true" /><Skeleton inline className="metric-skeleton" aria-hidden="true" />
+    <span className="sr-only">Loading GitHub stars</span>
+  </span>;
+  return <span className="metric"><GitHubStars label={countLabel(value, "GitHub stars")} /></span>;
 }

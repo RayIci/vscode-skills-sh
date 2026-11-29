@@ -16,28 +16,6 @@
   min-height: 36px;
 }
 
-.installed-detail-metrics {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.installed-detail-metrics > div {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 2px;
-}
-
-.installed-detail-metrics dt {
-  color: var(--subtle);
-}
-
-.installed-detail-metrics dd {
-  font-size: 1.25rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
 .installed-filters {
   margin-block-start: 2px;
   gap: 10px;
@@ -48,6 +26,10 @@
   color: var(--accent-text);
   border-color: transparent;
 }
+.installed-inspector-status [aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.installed-inspector-status .quiet { font-size: .85rem; }
+.installed-removal-target select { height: 36px; }
+.installed-remove-action { color: var(--destructive); }
 
 .installed-agent-filter select {
   min-height: 28px;
@@ -134,28 +116,6 @@
 
 .installed-metric {
   font-variant-numeric: tabular-nums;
-}
-
-.stack.installed-copy-view {
-  gap: 24px;
-  margin-block-start: 20px;
-}
-
-.installed-copy-table th:first-child { width: 23.5%; padding-inline-start: 0; }
-.installed-copy-table th:nth-child(2) { width: 35.5%; }
-.installed-copy-table th:nth-child(3) { width: 16%; }
-.installed-copy-table th:nth-child(4) { width: 13%; }
-.installed-copy-table tbody tr { height: 78px; }
-.installed-copy-table td:last-child { text-align: end; }
-
-.installed-copy-table .installed-copy-link {
-  display: block;
-  height: auto;
-  padding: 0;
-}
-
-.installed-file-controls {
-  align-items: end;
 }
 
 .installed-file-path {
@@ -301,7 +261,6 @@
   .installed-table th[scope="row"] { grid-column: 1 / -1; }
   .installed-table td:last-child { text-align: start; }
   .installed-table .installed-row-link { min-height: 0; }
-  .installed-copy-table td[data-column="Location"] { grid-column: 1 / -1; }
   .installed-table [data-column]::before {
     content: attr(data-column);
     display: block;

@@ -51,8 +51,11 @@ try {
       id: source + "/" + name, source, name, skillName: name, installs, url: "https://skills.sh/" + source + "/" + name,
     }));
     const traffic: unknown[] = [];
+    const inventoryFixture = { global: "none", extra: false, delayRepositoryStars: false };
+    const metadataAttempts = new Map<string, number>();
+    let searchFailed = false;
     Object.assign(window, {
-      traffic, completedReads,
+      traffic, completedReads, inventoryFixture,
       acquireVsCodeApi: () => ({
         getState: () => state,
         setState: (data: unknown) => { state = data; sessionStorage.setItem("view", JSON.stringify(data)); },
@@ -66,6 +69,11 @@ try {
           const result = (value: unknown) => send({ type: "result", id: message.id, ok: true, value });
           switch (name) {
             case "search": {
+              if (message.payload?.query === "empty-catalog-fixture") return result({ status: "ok", skills: [] });
+              if (message.payload?.query === "retry-catalog-fixture" && !searchFailed) {
+                searchFailed = true;
+                return result({ status: "unavailable", reason: "network" });
+              }
               const extra = message.payload?.query === "interface" ? Array.from({ length: 6 }, (_, index) => ({
                 ...entry, id: entry.id + index, name: `fixture-skill-${index}`, skillName: `fixture-skill-${index}`,
               })) : [];
@@ -75,7 +83,21 @@ try {
               repository: { sourceId: entry.source, source: skill.source }, repositoryUrl: "https://github.com/pbakaus/impeccable",
               skills: [{ ref: skill, summary: "Design and refine product interfaces." }],
             }), 200);
-            case "metadata": return result(message.payload?.sourceOnly ? 6200 : { visibility: "public", stars: 6200, audits: [{ provider: "socket", risk: "low", url: entry.url }], catalogUrl: entry.url });
+            case "metadata": {
+              const source = message.payload?.sourceOnly;
+              if (source === entry.source && inventoryFixture.delayRepositoryStars) {
+                inventoryFixture.delayRepositoryStars = false;
+                return result(null);
+              }
+              if (source === "obra/superpowers") {
+                const attempts = metadataAttempts.get(source) ?? 0;
+                metadataAttempts.set(source, attempts + 1);
+                return result(attempts === 0 ? null : 0);
+              }
+              return result(source ? 6200 : {
+                visibility: "public", stars: 6200, audits: [{ provider: "socket", risk: "low", url: entry.url }], catalogUrl: entry.url,
+              });
+            }
             case "preview": return result({
               id: "snapshot", revision: "12345678901234567890", skillPath: "skills/impeccable/SKILL.md", summary: "Design and refine product interfaces.",
               files: [
@@ -91,20 +113,37 @@ try {
                 result({ kind: "text", text: path.endsWith("operate.md") ? "Guide for editor interfaces." : "Craft guide contents." });
               }, path.endsWith("operate.md") ? 160 : 0);
             }
-            case "inventoryFiles": return result([{ path: "SKILL.md" }, { path: "reference/operate.md" }]);
-            case "readInstalled": return result({ kind: "text", text: "Installed guide contents." });
-            case "agents": return result([codex, { id: "claude-code", displayName: "Claude Code", path: ".claude/skills", sharedWith: [] }]);
+            case "inventoryFiles": return setTimeout(() => result([
+              { path: "SKILL.md", kind: "file" }, { path: "reference/operate.md", kind: "file" },
+            ]), 150);
+            case "readInstalled": return setTimeout(() => result({
+              kind: "text",
+              text: message.payload?.path === "SKILL.md"
+                ? (message.payload.scope as { kind: string }).kind === "global" ? "Global skill instructions." : "Workspace skill instructions."
+                : "Installed guide contents.",
+            }), 100);
+            case "agents": return setTimeout(() => result([
+              codex, { id: "claude-code", displayName: "Claude Code", path: ".claude/skills", sharedWith: [] },
+            ]), 95);
             case "reviewInstall": return result({ id: "install-token", scope, skills: [skill], agentIds: [codex.id], targets: [codex], conflicts: [], commands: ["npx skills add pbakaus/impeccable"] });
             case "install": return result([{ name: entry.name, status: "installed", scope }]);
-            case "inventory": return result((message.payload?.scope as { kind: string })?.kind === "global" ? [] : [installed]);
+            case "inventory": return (message.payload?.scope as { kind: string })?.kind === "global"
+              ? result(inventoryFixture.global === "none" ? [] : [{
+                ...installed,
+                source: inventoryFixture.global === "different" ? "another/repository" : entry.source,
+                scope: { kind: "global" },
+                path: "/global/.agents/skills/impeccable",
+              }]) : result([installed, ...(inventoryFixture.extra ? Array.from({ length: 18 }, (_, index) => ({
+                ...installed, name: `late-skill-${index}`, source: `fixture-owner/repo-${index}`,
+              })) : [])]);
             case "check": return result((message.payload?.scope as { kind: string })?.kind === "workspace"
               ? { status: "updates", entries: [{ name: entry.name, status: "update" }] } : { status: "current", entries: [] });
             case "reviewUpdate": return result({
               id: "update-token", scope, install: installed,
               comparison: { status: "unavailable", reason: "Fixture comparison is unavailable." },
             });
-            case "inventoryMetrics": return result({ installs: 8400, stars: 6200 });
-            case "readSaved": return result({ version: 1, favorites, repositories: [], collections });
+            case "inventoryMetrics": return result({ installs: 8400, stars: message.payload?.name === "late-skill-16" ? 45600 : 6200 });
+            case "readSaved": return setTimeout(() => result({ version: 1, favorites, repositories: [], collections }), 100);
             case "save": {
               if (message.payload?.type === "favorite.add") favorites = [skill];
               if (message.payload?.type === "favorite.remove") favorites = [];
@@ -121,7 +160,7 @@ try {
               }
               return result({ version: 1, favorites, repositories: [], collections });
             }
-            case "recommendations": return result(entries);
+            case "recommendations": return setTimeout(() => result(entries), 145);
             default: return result(true);
           }
         },
@@ -129,14 +168,41 @@ try {
     });
   }, recommendations);
 
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(server.url.href);
   await expect(page.getByRole("heading", { name: "Skills Manager", exact: true })).toBeVisible();
+  const catalogSkeleton = page.locator(".discover-loading [data-slot=skeleton]").first();
+  await expect(catalogSkeleton).toBeVisible();
+  await expect(catalogSkeleton).toHaveCSS("animation-name", "none");
+  const themeTrigger = page.getByRole("button", { name: "Choose theme" });
+  await themeTrigger.click();
+  await expect(page.getByRole("menu")).toHaveCSS("transition-duration", "0s");
+  await page.keyboard.press("Escape");
+  await expect(themeTrigger).toBeFocused();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByRole("button", { name: "Add repository", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Back to Saved", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Saved" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Discover skills", exact: true }).click();
+  const catalogAddRepository = page.getByRole("button", { name: "Add repository", exact: true });
+  await catalogAddRepository.click();
+  await page.getByRole("button", { name: "Back to search", exact: true }).click();
+  await expect(catalogAddRepository).toBeFocused();
+  await page.getByRole("button", { name: "Back to Saved", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Discover skills", exact: true })).toBeFocused();
+  await page.getByRole("tab", { name: "Discover" }).click();
   await expect(page.getByRole("tab", { name: "Discover" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Workspace · 1 update" })).toBeVisible();
   await expect(page.getByText("Design and refine product interfaces.", { exact: true })).toBeVisible();
   await expect(page.getByText("8.4K installs").first()).toBeVisible();
   await expect(page.getByText("6.2K GitHub stars").first()).toBeVisible();
   await expect(page.getByRole("list", { name: "Skills", exact: true }).locator(".github-stars svg").first()).toBeVisible();
+  const brainstormingRow = page.getByRole("button", { name: /^brainstorming.*installs/ });
+  await expect(brainstormingRow).toContainText("GitHub stars unavailable");
+  await page.clock.fastForward(61_000);
+  await expect(brainstormingRow).toContainText("0 GitHub stars");
 
   await page.getByRole("button", { name: "Choose theme" }).click();
   await page.getByRole("menuitemradio", { name: "Light", exact: true }).click();
@@ -169,12 +235,72 @@ try {
   await expect(page.getByRole("heading", { name: "Review update · impeccable" })).toBeVisible();
   await page.getByRole("button", { name: "Back to Installed", exact: true }).click();
   await capture("installed-wide");
-  await inventory.getByRole("button", { name: /impeccable.*Codex/ }).click();
-  await expect(page.getByRole("button", { name: "Install globally" })).toBeVisible();
-  await page.getByLabel("Installed files").selectOption("reference/operate.md");
-  await page.getByRole("button", { name: "Inspect file" }).click();
+  const installedRow = inventory.getByRole("button", { name: /impeccable.*Codex/ });
+  await installedRow.click();
+  const installedBack = page.getByRole("button", { name: "Back to Installed", exact: true });
+  const installedTitle = page.getByRole("heading", { name: "impeccable", exact: true });
+  expect((await installedBack.boundingBox())?.y).toBeLessThan((await installedTitle.boundingBox())!.y);
+  await expect(page.getByText("Installed · Workspace · fixture", { exact: true })).toBeVisible();
+  const installGlobally = page.getByRole("button", { name: "Install globally", exact: true });
+  await installGlobally.click();
+  await expect(page.getByRole("heading", { name: "Install impeccable globally", exact: true })).toBeVisible();
+  await expect(page.getByText("Skills global lock", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Installed", exact: true }).click();
+  await expect(installGlobally).toBeFocused();
+  const installedFiles = page.getByRole("navigation", { name: "Skill files" });
+  await expect(page.getByText("Workspace skill instructions.")).toBeVisible();
+  await capture("installed-workspace-inspector");
+  await installedFiles.getByRole("button", { name: "reference/operate.md", exact: true }).click();
   await expect(page.getByText("Installed guide contents.")).toBeVisible();
+  await installedFiles.getByRole("button", { name: "Open reference/operate.md in VS Code" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { traffic: Array<{ name?: string; payload?: { path?: string } }> }).traffic
+    .some(({ name, payload }) => name === "openInstalled" && payload?.path === "reference/operate.md"))).toBe(true);
+  await page.getByRole("button", { name: "View source skill" }).click();
+  await expect(page.getByRole("tab", { name: "Discover" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Back to Installed" }).click();
+  await expect(page.getByRole("button", { name: "View source skill" })).toBeFocused();
+  await expect(page.getByText("Installed guide contents.")).toBeVisible();
+  await installedBack.click();
+  await expect(installedRow).toBeFocused();
 
+  await page.getByRole("tab", { name: "Discover" }).click();
+  await page.evaluate(() => { (window as unknown as { inventoryFixture: { global: string } }).inventoryFixture.global = "both"; });
+  await page.getByRole("tab", { name: "Installed" }).click();
+  await installedRow.click();
+  await expect(page.getByRole("button", { name: "Installed · Global", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Installed · Global", exact: true }).click();
+  await expect(page.getByText("Global skill instructions.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install in workspace" })).toHaveCount(0);
+  await page.setViewportSize({ width: 720, height: 740 });
+  await capture("installed-both-narrow");
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.setViewportSize({ width: 1200, height: 728 });
+  await installedBack.click();
+  await expect(installedRow).toBeFocused();
+
+  await page.getByRole("tab", { name: "Discover" }).click();
+  await page.evaluate(() => {
+    const fixture = (window as unknown as { inventoryFixture: { global: string; extra: boolean } }).inventoryFixture;
+    fixture.global = "different";
+    fixture.extra = true;
+  });
+  await page.getByRole("tab", { name: "Installed" }).click();
+  const lateSkill = inventory.getByRole("row", { name: /late-skill-16/ });
+  await lateSkill.scrollIntoViewIfNeeded();
+  await expect(lateSkill.getByRole("cell", { name: "45.6K", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Global", exact: true }).click();
+  await installedRow.click();
+  await expect(page.getByText("Installed · Global", { exact: true })).toBeVisible();
+  const installInWorkspace = page.getByRole("button", { name: "Install in workspace", exact: true });
+  await installInWorkspace.click();
+  await expect(page.getByRole("heading", { name: "Install impeccable in workspace", exact: true })).toBeVisible();
+  await expect(page.getByText("skills-lock.json", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Installed", exact: true }).click();
+  await expect(installInWorkspace).toBeFocused();
+  await expect(page.getByRole("button", { name: /Installed · Workspace/ })).toHaveCount(0);
+  await installedBack.click();
+  await page.getByRole("button", { name: "Workspace", exact: true }).click();
   await page.getByRole("tab", { name: "Discover" }).click();
   await page.getByRole("button", { name: "Add repository" }).click();
   await page.getByLabel("Repository URL or shorthand").fill("pbakaus/impeccable");
@@ -184,8 +310,13 @@ try {
   await page.getByRole("button", { name: "Add repository" }).click();
   await page.getByLabel("Repository URL or shorthand").fill("pbakaus/impeccable");
   await expect(page.getByRole("button", { name: "List skills", exact: true })).toBeEnabled();
+  await page.evaluate(() => { (window as unknown as { inventoryFixture: { delayRepositoryStars: boolean } }).inventoryFixture.delayRepositoryStars = true; });
   await page.getByRole("button", { name: "List skills", exact: true }).click();
   await expect(page.getByRole("heading", { name: "pbakaus/impeccable" })).toBeVisible();
+  const repositoryRows = page.getByRole("list", { name: "Repository skills" });
+  await expect(repositoryRows).toContainText("GitHub stars unavailable");
+  await page.clock.fastForward(61_000);
+  await expect(repositoryRows).toContainText("6.2K GitHub stars");
   await expect(page.getByRole("button", { name: "Open repository", exact: true })).toBeVisible();
   await page.getByRole("list", { name: "Repository skills" }).getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Skill files" })).toBeVisible();
@@ -212,11 +343,14 @@ try {
   expect(await documentPreview.evaluate((preview) => preview.scrollTop)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Review SKILL.md" }).click();
   await expect.poll(() => documentPreview.evaluate((preview) => preview.scrollTop)).toBe(0);
-  await page.getByRole("button", { name: "reference/operate.md" }).click();
-  await page.getByRole("button", { name: "reference/craft-floor.md" }).click();
+  await page.getByRole("button", { name: "reference/operate.md", exact: true }).click();
+  await page.getByRole("button", { name: "reference/craft-floor.md", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { completedReads: string[] }).completedReads.includes("reference/operate.md"))).toBe(true);
   await expect(page.getByText("Craft guide contents.")).toBeVisible();
   await expect(page.getByText("Guide for editor interfaces.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open reference/craft-floor.md in VS Code", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { traffic: Array<{ name?: string; payload?: { path?: string } }> }).traffic
+    .some(({ name, payload }) => name === "openPreviewFile" && payload?.path === "reference/craft-floor.md"))).toBe(true);
   await page.getByRole("button", { name: "Review SKILL.md" }).click();
   await expect(documentPreview).toContainText("# Impeccable");
   await page.getByRole("button", { name: "View audit" }).click();
@@ -260,7 +394,15 @@ try {
   await capture("collection-picker");
   await page.getByRole("button", { name: "Back to skill", exact: true }).click();
 
-  await page.getByRole("button", { name: "Install skill" }).click();
+  await page.getByRole("button", { name: "reference/craft-floor.md", exact: true }).click();
+  await expect(documentPreview).toContainText("Craft guide contents.");
+  const installSkill = page.getByRole("button", { name: "Install skill", exact: true });
+  await installSkill.click();
+  await page.getByRole("button", { name: "Back to skill", exact: true }).click();
+  await expect(installSkill).toBeFocused();
+  await expect(documentPreview).toContainText("Craft guide contents.");
+  await installSkill.click();
+  await expect(page.getByRole("button", { name: "Back to skill", exact: true })).toBeVisible();
   await page.getByRole("checkbox", { name: /Codex/ }).check();
   await capture("install-review");
   await page.getByRole("button", { name: "Copy command" }).click();
@@ -280,7 +422,13 @@ try {
   await capture("saved-wide");
   await page.getByRole("button", { name: "Unfavorite" }).click();
   await expect(page.getByRole("button", { name: "Unfavorite" })).toHaveCount(0);
-  await page.getByRole("button", { name: "New collection" }).click();
+  const newCollection = page.getByRole("button", { name: "New collection" });
+  await newCollection.click();
+  const backToSaved = page.getByRole("button", { name: "Back to Saved", exact: true });
+  expect((await backToSaved.boundingBox())?.y).toBeLessThan((await page.getByRole("heading", { name: "New collection" }).boundingBox())!.y);
+  await backToSaved.click();
+  await expect(newCollection).toBeFocused();
+  await newCollection.click();
   await page.getByLabel("Collection name").fill("My work");
   await page.getByRole("button", { name: "Save collection" }).click();
   const collection = page.getByRole("button", { name: /My work/ });
@@ -295,6 +443,13 @@ try {
   await page.getByRole("button", { name: "Add to collection" }).click();
   await expect(page.getByText("Added to My work.")).toBeVisible();
   await page.getByRole("button", { name: "Back to results" }).click();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  const collectionSkill = page.getByRole("list", { name: "Collection entries" }).getByRole("button", { name: "Open impeccable" });
+  await collectionSkill.click();
+  await expect(page.getByRole("navigation", { name: "Skill files" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Saved", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My work" })).toBeVisible();
+  await expect(collectionSkill).toBeFocused();
 
   await page.getByRole("tab", { name: "Recommendations" }).click();
   await page.getByRole("button", { name: "Planning", exact: true }).click();
@@ -305,6 +460,8 @@ try {
   await page.getByRole("button", { name: "Open official documentation" }).click();
   expect(await page.evaluate(() => (window as unknown as { traffic: Array<{ name?: string; payload?: { url: string } }> }).traffic
     .some(({ name, payload }) => name === "openExternal" && payload?.url === "https://openspec.dev/docs/installation"))).toBe(true);
+  await page.getByRole("button", { name: "Back to Planning", exact: true }).click();
+  await expect(page.getByRole("button", { name: /OpenSpec.*Planning/ })).toBeFocused();
 
   await page.getByRole("tab", { name: "Discover" }).click();
   await page.setViewportSize({ width: 720, height: 724 });
@@ -341,6 +498,15 @@ try {
   const before = await updateChecks();
   await page.clock.fastForward(16 * 60 * 1000);
   await expect.poll(updateChecks).toBeGreaterThanOrEqual(before + 2);
+  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await catalogSearch.fill("empty-catalog-fixture");
+  await expect(page.getByText("No skills match your search", { exact: true })).toBeVisible();
+  await expect(catalogSkeleton).toHaveCount(0);
+  await catalogSearch.fill("retry-catalog-fixture");
+  await expect(page.getByText("Skills.sh search is unavailable", { exact: true })).toBeVisible();
+  await expect(catalogSkeleton).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry search", exact: true }).click();
+  await expect(results.getByRole("button", { name: /impeccable/ })).toBeVisible();
   expect(errors).toEqual([]);
   console.log("Verified browser theme persistence, keyboard tabs, file inspection, install, favorites, recommendations, and narrow layout.");
 } finally {

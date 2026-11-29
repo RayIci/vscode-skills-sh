@@ -11,8 +11,9 @@ import { createSkillsCli } from "./cli/skills";
 import { Collections } from "./collections";
 import { Operations, type UpdatePreviewContent } from "./operations";
 import type { PanelActions } from "./panel";
+import type { OpenPreviewDocument } from "./preview-documents";
 import {
-  listInstalledFiles, parseRepositorySource, PreviewManager, readInstalledFile, resolveInstalledFile,
+  listInstalledFiles, parseRepositorySource, PreviewManager, readInstalledFile, readSkillSummary, resolveInstalledFile,
 } from "./preview";
 import { SavedStore, type SavedAction, type SavedEntry } from "./saved";
 
@@ -120,7 +121,9 @@ function requireWorkspaceTrust(scope: Scope) {
   }
 }
 
-export function createPanelActions(context: vscode.ExtensionContext, catalog = new CatalogClient()): PanelActions {
+export function createPanelActions(
+  context: vscode.ExtensionContext, catalog = new CatalogClient(), openPreviewDocument?: OpenPreviewDocument,
+): PanelActions {
   const nodePath = vscode.workspace.getConfiguration("skillsManager").get<string>("nodePath")?.trim();
   const packaged = join(context.extensionPath, "dist", "runtime", "node_modules", "skills", "bin", "cli.mjs");
   const runner = createSkillsRunner({
@@ -231,16 +234,31 @@ export function createPanelActions(context: vscode.ExtensionContext, catalog = n
         }
         case "previewFile":
           return previews.readPreviewFile(id(input.id), text(input.path, 1_024), signal);
+        case "openPreviewFile": {
+          const snapshot = id(input.id);
+          const path = text(input.path, 1_024);
+          const content = await previews.readPreviewFile(snapshot, path, signal);
+          signal.throwIfAborted();
+          if (content.kind !== "text" || !openPreviewDocument) {
+            throw new Error("This source file cannot be opened as a read-only text document.");
+          }
+          await openPreviewDocument(snapshot, path, content.text);
+          return true;
+        }
         case "closePreview":
           return previews.closePreview(id(input.id));
         case "inventoryFiles":
           return listInstalledFiles(await installedRoot(input), signal);
-        case "readInstalled":
-          return readInstalledFile(await installedRoot(input), text(input.path, 1_024));
+        case "readInstalled": {
+          const path = text(input.path, 1_024);
+          const content = await readInstalledFile(await installedRoot(input), path);
+          return path === "SKILL.md" && content.kind === "text"
+            ? { ...content, summary: readSkillSummary(content.text) } : content;
+        }
         case "openInstalled": {
           const path = await resolveInstalledFile(await installedRoot(input), text(input.path, 1_024));
           if (!path) throw new Error("That file is no longer available.");
-          await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(path)), { preview: true });
+          await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(path), { preview: true });
           return true;
         }
         case "agents":
@@ -259,8 +277,8 @@ export function createPanelActions(context: vscode.ExtensionContext, catalog = n
             ? parseRepositorySource(row.sourceUrl).sourceId : undefined;
           const skillName = row?.renamedFrom ?? row?.lockEntry?.skillName ?? name;
           if (!source) return { installs: null, stars: null };
-          const stars = await catalog.getRepositoryStars(source, signal);
-          if (stars === null) return { installs: null, stars };
+          const { stars, visibility } = await catalog.getRepositoryMetadata(source, signal);
+          if (visibility !== "public") return { installs: null, stars };
           const search = await catalog.search(skillName, signal);
           const match = search.status === "ok" && search.skills.find((item) => item.source.toLowerCase() === source.toLowerCase()
             && item.skillName.toLowerCase() === skillName.toLowerCase());

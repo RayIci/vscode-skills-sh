@@ -1,16 +1,19 @@
-import { ArrowLeft, ChevronRight, Search, Star } from "lucide-react";
+import { ChevronRight, Search, Star } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CatalogSearch, CatalogSkill } from "../host/catalog";
 import type { SavedState } from "../host/saved";
 import type { Scope } from "../shared/contracts";
 import type { FolderInfo } from "../shared/protocol";
 import { request } from "./bridge";
+import { BackButton } from "./components/BackButton";
+import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { countLabel, EmptyState, GitHubStarCount, messageFor, Notice } from "./feedback";
 import { InstallReview } from "./InstallReview";
 import { SkillReview, type SkillView } from "./SkillReview";
 import { skillKey, type SkillSelection } from "./skill-types";
+import { pollMissingMetric, useVisibleMetrics } from "./use-visible-metrics";
 import "./discover.css";
 
 interface RepositoryResults {
@@ -21,6 +24,7 @@ interface RepositoryResults {
 
 interface Props {
   active: boolean;
+  origin?: { label: string; onBack(): void };
   query: string;
   onQuery(value: string): void;
   folders: FolderInfo[];
@@ -32,9 +36,9 @@ interface Props {
   onViewInstalled(scope: Scope): void;
 }
 
-export function Discover({ active, query, onQuery, folders, folder, trusted, externalSkill, discoverRequest, onInstalled, onViewInstalled }: Props) {
+export function Discover({ active, origin, query, onQuery, folders, folder, trusted, externalSkill, discoverRequest, onInstalled, onViewInstalled }: Props) {
   const [items, setItems] = useState<SkillSelection[]>([]);
-  const [stars, setStars] = useState<Record<string, number | null>>({});
+  const [repositoryStars, setRepositoryStars] = useState<Record<string, number | null>>({});
   const [selected, setSelected] = useState<SkillSelection>();
   const [detail, setDetail] = useState(false);
   const [view, setView] = useState<SkillView>("summary");
@@ -57,13 +61,30 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
   const pendingRepository = useRef<AbortController | null>(null);
   const repoInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const addRepositoryButton = useRef<HTMLButtonElement>(null);
+  const installButton = useRef<HTMLButtonElement>(null);
+  const installScroll = useRef(0);
   const catalogRows = useRef<HTMLUListElement>(null);
   const compactBack = useRef<HTMLButtonElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const discoverSection = useRef<HTMLElement>(null);
   const resultsPosition = useRef({ scroll: 0, listScroll: 0, key: "" });
-  const knownStars = useRef(stars);
-  knownStars.current = stars;
+  const rowsRevision = useMemo(() => JSON.stringify(items.map((item) => item.catalog?.id)), [items]);
+  const stars = useVisibleMetrics(catalogRows, active && !install && mode === "catalog" && view === "summary",
+    rowsRevision, (source, signal) => request<number | null>("metadata", { sourceOnly: source }, signal),
+    (value) => value === null, null);
+  const repositorySource = repository?.repository.sourceId;
+  const repositoryOnGitHub = repository?.repository.source.startsWith("https://github.com/");
+
+  useEffect(() => {
+    if (!active || mode !== "repository" || view !== "summary" || !repositorySource) return;
+    const controller = new AbortController();
+    pollMissingMetric(controller.signal,
+      () => request<number | null>("metadata", { sourceOnly: repositorySource }, controller.signal),
+      (count) => setRepositoryStars((current) => ({ ...current, [repositorySource]: count })),
+      (count) => count === null && !!repositoryOnGitHub, null);
+    return () => controller.abort();
+  }, [active, mode, view, repositorySource, repositoryOnGitHub]);
 
   useEffect(() => {
     if (!active) return;
@@ -133,27 +154,6 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
     };
   }, [query, refresh]);
 
-  useEffect(() => {
-    if (!active || install || mode !== "catalog" || status !== "ready" || view !== "summary" || !catalogRows.current) return;
-    const controller = new AbortController();
-    const pending = new Set<string>();
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const source = (entry.target as HTMLElement).dataset.catalogSource;
-        if (!entry.isIntersecting || !source || pending.has(source) || knownStars.current[source] != null) continue;
-        pending.add(source);
-        void request<number | null>("metadata", { sourceOnly: source }, controller.signal).then((count) => {
-          setStars((current) => ({ ...current, [source]: count }));
-        }, () => {});
-      }
-    }, { root: catalogRows.current });
-    for (const row of catalogRows.current.querySelectorAll("[data-catalog-source]")) observer.observe(row);
-    return () => {
-      observer.disconnect();
-      controller.abort();
-    };
-  }, [active, install, items, mode, status, view]);
-
   useEffect(() => () => pendingRepository.current?.abort(), []);
 
   async function listRepository(event: React.FormEvent) {
@@ -172,10 +172,6 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
       const result = await request<RepositoryResults>("repository", { source: repositoryText }, controller.signal);
       if (controller.signal.aborted) return;
       setRepository(result);
-      void request<number | null>("metadata", { sourceOnly: result.repository.sourceId }, controller.signal).then(
-        (count) => setStars((current) => ({ ...current, [result.repository.sourceId]: count })),
-        () => {},
-      );
     } catch (failure) {
       if (!controller.signal.aborted) setRepoError(messageFor(failure));
     } finally {
@@ -202,8 +198,11 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
     setSelected(undefined);
     setDetail(false);
     setView("summary");
-    requestAnimationFrame(() => searchInput.current?.focus());
+    requestAnimationFrame(() => (addRepositoryButton.current ?? searchInput.current)?.focus());
   }
+
+  const repositoryEntryBack = origin && discoverRequest?.mode === "repository" ? goBack : catalogMode;
+  const repositoryEntryLabel = origin && discoverRequest?.mode === "repository" ? origin.label : "Back to search";
 
   function returnToList() {
     const shouldFocusOpen = view !== "summary" && mode === "catalog" && !window.matchMedia("(max-width: 900px)").matches;
@@ -218,6 +217,25 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
       const target = (shouldFocusOpen && openButton.current) || row || (mode === "catalog" ? searchInput : repoInput).current;
       target?.focus({ preventScroll: true });
     });
+  }
+
+  function goBack() {
+    if (!origin) { returnToList(); return; }
+    setInstall(undefined);
+    setSelected(undefined);
+    setDetail(false);
+    setView("summary");
+    setMode("catalog");
+    pendingRepository.current?.abort();
+    origin.onBack();
+  }
+
+  function editRepository() {
+    pendingRepository.current?.abort();
+    setRepoBusy(false);
+    setRepository(undefined);
+    setSelected(undefined);
+    setRepoError("");
   }
 
   function rememberResults(key: string) {
@@ -251,19 +269,26 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
     }
   }
 
-  if (install) {
-    return <InstallReview skill={install} folders={folders} folder={folder} trusted={trusted}
-      onBack={() => setInstall(undefined)} onInstalled={onInstalled} onViewInstalled={(scope) => {
-        setInstall(undefined);
-        onViewInstalled(scope);
-      }} />;
+  function returnFromInstall() {
+    setInstall(undefined);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: installScroll.current, behavior: "instant" });
+      installButton.current?.focus({ preventScroll: true });
+    });
   }
   const reviewing = view !== "summary";
   const rows = mode === "repository" ? repository?.skills ?? [] : items;
-  const display = selected ?? (mode === "catalog" && status === "ready" ? rows[0] : undefined);
+  const display = selected ?? (mode === "catalog" ? rows[0] : undefined);
 
-  return <section ref={discoverSection} className="section discover" data-compact-detail={detail && !!display} data-review={reviewing} aria-label="Discover">
+  const inspector = <section ref={discoverSection} hidden={!!install} className="section discover" data-compact-detail={detail && !!display} data-review={reviewing} aria-label="Discover">
     {!reviewing && <div className="discover-header">
+      {mode === "catalog" && discoverRequest && origin && <BackButton onClick={goBack}>{origin.label}</BackButton>}
+      {mode === "repository" && <div className="controls">
+        <BackButton onClick={repository ? editRepository : repositoryEntryBack}>
+          {repository ? "Back to repository entry" : repositoryEntryLabel}
+        </BackButton>
+        {repository && <BackButton onClick={repositoryEntryBack}>{repositoryEntryLabel}</BackButton>}
+      </div>}
       {mode === "catalog" ? <>
         <h2 className="discover-title"><span>Discover</span><span>Discover skills</span></h2>
         <div className="discover-toolbar">
@@ -278,7 +303,7 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
                 }} />
             </div>
           </label>
-          <Button size="lg" variant="outline" onClick={sourceForm}>Add repository</Button>
+          <Button ref={addRepositoryButton} size="lg" variant="outline" onClick={sourceForm}>Add repository</Button>
         </div>
       </> : repository ? <div className="section-header">
         <div><h2>{repository.repository.sourceId}</h2>
@@ -297,7 +322,7 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
           </label>
           <p className="quiet">Private repositories use the Git credentials configured on this machine.</p>
           <div className="controls justify-between">
-            <Button type="button" size="lg" variant="ghost" onClick={catalogMode}>Cancel</Button>
+            <Button type="button" size="lg" variant="ghost" onClick={repositoryEntryBack}>Cancel</Button>
             <Button type="submit" size="lg" disabled={!repositoryText.trim() || repoBusy}>
               {repoBusy ? "Listing skills…" : "List skills"}
             </Button>
@@ -309,8 +334,10 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
         <Button className="justify-self-start" variant="outline" onClick={() => setRefresh((old) => old + 1)}>Retry search</Button>
       </div>}
       {mode === "repository" && repoError && <Notice error title="Could not list or save the repository" detail={repoError} />}
-      {((mode === "catalog" && status === "loading") || (mode === "repository" && repoBusy)) && (
-        <p className="quiet" role="status">{mode === "catalog" ? "Loading skills…" : "Listing repository skills…"}</p>
+      {((mode === "catalog" && status === "loading" && !items.length) || (mode === "repository" && repoBusy)) && (
+        <div className="discover-loading" aria-busy="true">
+          <LoadingPlaceholder label={mode === "catalog" ? "Loading skills" : "Listing repository skills"} />
+        </div>
       )}
       {mode === "catalog" && status === "ready" && !error && !rows.length && (
         <EmptyState title="No skills match your search" detail="Try a broader search or add a repository." />
@@ -324,7 +351,7 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
             <strong>{item.title ?? item.ref.name}{favoriteKeys.has(skillKey(item.ref)) && <FavoriteStar />}</strong>
             <small>{item.summary}</small>
           </span>
-          <GitHubStarCount value={stars[item.ref.sourceId]} />
+          <GitHubStarCount value={repositoryStars[item.ref.sourceId]} />
           <Button variant="outline" data-skill-key={skillKey(item.ref)} onClick={() => openSkill(item)}>Open</Button>
         </li>)}
       </ul> : <EmptyState title="No skills found" detail="This repository did not list any compatible skills." />}
@@ -333,17 +360,16 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
           void request("openExternal", { url: repository.repositoryUrl }).catch((failure) => setRepoError(messageFor(failure)));
         }}>Open repository</Button>}
         <Button variant="ghost" onClick={sourceForm}>Add another repository</Button>
-        <Button variant="ghost" onClick={catalogMode}>Back to search</Button>
       </div>
     </>}
 
-    {((mode === "catalog" && status === "ready" && rows.length > 0) || display) && <div className="discover-grid">
-      {!reviewing && mode === "catalog" && <div className="discover-results">
+    {((mode === "catalog" && rows.length > 0) || display) && <div className="discover-grid">
+      {!reviewing && mode === "catalog" && <div className="discover-results" aria-busy={status === "loading"}>
         <h3 className="split-title">{query.trim() ? `${rows.length} ${rows.length === 1 ? "result" : "results"}` : "Browse skills"}</h3>
         <ul className="rows" aria-label="Skills" ref={catalogRows}>
           {rows.map((item) => {
             const key = skillKey(item.ref);
-            return <li key={item.catalog?.id ?? key} data-catalog-source={item.catalog?.source}>
+            return <li key={item.catalog?.id ?? key} data-metric-key={item.catalog?.source?.toLowerCase()}>
               <button type="button" className="skill-row discover-row" data-skill-key={key} aria-pressed={display === item}
                 onClick={() => {
                   rememberResults(key);
@@ -358,24 +384,35 @@ export function Discover({ active, query, onQuery, folders, folder, trusted, ext
                   <small>{item.ref.sourceId}</small>
                 </span>
                 <span className="metric">{countLabel(item.catalog?.installs, "installs")}</span>
-                <GitHubStarCount value={stars[item.catalog?.source ?? item.ref.sourceId]} />
+                <GitHubStarCount value={stars[(item.catalog?.source ?? item.ref.sourceId).toLowerCase()]} />
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
             </li>;
           })}
         </ul>
       </div>}
-      {display && <div className="discover-detail">
-        {view === "summary" && <Button ref={compactBack} className="compact-back" variant="ghost" onClick={returnToList}>
-          <ArrowLeft data-icon="inline-start" />Back to results
-        </Button>}
-        <SkillReview key={skillKey(display.ref)} skill={display} view={view} onView={setView}
+      {display && !install?.destinationHint && <div className="discover-detail">
+        {view === "summary" && <BackButton ref={compactBack} className="compact-back" onClick={returnToList}>Back to results</BackButton>}
+        <SkillReview key={skillKey(display.ref)} active={active && !install} skill={display} view={view} onView={setView}
           savedState={savedState} savedError={savedError} onSaved={updateSaved} onRetrySaved={() => setSavedRefresh((value) => value + 1)}
-          openButton={openButton} onOpen={() => openSkill(display)} onBack={returnToList}
-          stars={stars[display.catalog?.source ?? display.ref.sourceId]} onInstall={() => setInstall(display)} />
+          openButton={openButton} onOpen={() => openSkill(display)} onBack={externalSkill && origin ? goBack : returnToList}
+          backLabel={externalSkill && origin ? origin.label : "Back to results"} installButton={installButton}
+          stars={stars[(display.catalog?.source ?? display.ref.sourceId).toLowerCase()] ?? repositoryStars[display.ref.sourceId]} onInstall={() => {
+            installScroll.current = window.scrollY;
+            setInstall(display);
+          }} />
       </div>}
     </div>}
   </section>;
+  return <>
+    {install && <InstallReview skill={install} folders={folders} folder={folder} trusted={trusted}
+      backLabel={install.destinationHint ? origin?.label : undefined}
+      onBack={install.destinationHint && origin ? goBack : returnFromInstall} onInstalled={onInstalled} onViewInstalled={(scope) => {
+        setInstall(undefined);
+        onViewInstalled(scope);
+      }} />}
+    {inspector}
+  </>;
 }
 
 function FavoriteStar() {

@@ -382,6 +382,10 @@ function frontmatter(text: string): DocumentMetadata | null {
   }
 }
 
+export function readSkillSummary(text: string): string | null {
+  return frontmatter(text)?.summary ?? null;
+}
+
 async function readDocuments(directory: string, entries: TreeFile[], signal: AbortSignal): Promise<Buffer[]> {
   const bytes = entries.reduce((total, file) => total + (file.size ?? 0), 0);
   if (entries.length > 2_048 || bytes > MAX_DOCUMENT_BYTES) {

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { createPanelActions } from "../../src/host/actions";
+import { registerPreviewDocuments } from "../../src/host/preview-documents";
 import type { InstallReview, MutationOutcome, RemoveReview, UpdateReview } from "../../src/host/operations";
 import type { RequestName } from "../../src/shared/protocol";
 import type { InstallOutcome, InstalledSkill, Scope, SkillRef, UpdateCheck } from "../../src/shared/contracts";
@@ -15,6 +16,16 @@ export async function run() {
     .flatMap((group) => group.tabs)
     .filter((tab) => tab.input instanceof vscode.TabInputWebview && tab.label === "Skills Manager");
   assert.equal(managerTabs.length, 1, "Both opens must reveal the same editor tab");
+  const previewContext = { subscriptions: [] as vscode.Disposable[] };
+  try {
+    const open = registerPreviewDocuments(previewContext, "skills-manager-fixture");
+    await open("snapshot", "reference/guide.md", "# Snapshot");
+    const document = vscode.window.activeTextEditor?.document;
+    assert.equal(document?.uri.scheme, "skills-manager-fixture");
+    assert.equal(document.getText(), "# Snapshot");
+  } finally {
+    for (const subscription of previewContext.subscriptions) subscription.dispose();
+  }
   await lifecycle();
   console.log("Verified launch and an isolated CLI lifecycle in the local VS Code extension host.");
 }

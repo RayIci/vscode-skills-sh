@@ -4,6 +4,7 @@
 }
 
 .discover-header { display: grid; gap: 12px; }
+.discover-loading { width: min(100%, 670px); }
 .discover-title > :last-child { display: none; }
 .discover-toolbar, .discover-grid {
   display: grid;
@@ -117,6 +118,16 @@ span.favorite-mark {
 .review-document .skill-document { padding: 0; border: 0; }
 .review-revision { font-size: .8rem; }
 .skill-tree { max-height: 280px; overflow: auto; }
+.skill-tree-file { display: flex; gap: 2px; align-items: center; min-width: 0; }
+.skill-tree-file > button:first-child { flex: 1; min-width: 0; }
+.skill-tree .skill-tree-open[data-slot="button"] {
+  flex: 0 0 auto;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--subtle);
+}
 .skill-tree li { margin-bottom: 3px; }
 .skill-tree details > ul { padding-left: 12px; }
 .skill-tree summary {
