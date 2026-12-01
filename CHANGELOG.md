@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Select skills across Discover searches and repository results, then install them together with a shared destination and agent set.
+- Review single and batch installations in a dialog with per-skill results and retry for failed skills.
+- See which Discover results are installed and open their local files. Successful installs refresh the preview behind the dialog.
+- Keep batch install controls visible while scrolling results and resizing the editor.
+
 ## 0.1.1
 
 - Added a Marketplace icon and blue listing banner.
