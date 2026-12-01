@@ -75,13 +75,14 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   const repoInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const addRepositoryButton = useRef<HTMLButtonElement>(null);
-  const catalogRows = useRef<HTMLUListElement>(null);
+  const resultsList = useRef<HTMLUListElement>(null);
   const compactBack = useRef<HTMLButtonElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const discoverSection = useRef<HTMLElement>(null);
-  const resultsPosition = useRef({ scroll: 0, listScroll: 0, key: "" });
+  const discoverBody = useRef<HTMLDivElement>(null);
+  const resultsPosition = useRef({ scroll: 0, bodyScroll: 0, listScroll: 0, key: "" });
   const rowsRevision = useMemo(() => JSON.stringify(items.map((item) => item.catalog?.id)), [items]);
-  const stars = useVisibleMetrics(catalogRows, active && mode === "catalog" && view === "summary" && status === "ready",
+  const stars = useVisibleMetrics(resultsList, active && mode === "catalog" && view === "summary" && status === "ready",
     rowsRevision, (source, signal) => request<number | null>("metadata", { sourceOnly: source }, signal),
     (value) => value === null, null);
   const repositorySource = repository?.repository.sourceId;
@@ -247,8 +248,9 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
     setDetail(false);
     setView("summary");
     requestAnimationFrame(() => {
-      const { scroll, listScroll, key } = resultsPosition.current;
-      if (catalogRows.current) catalogRows.current.scrollTop = listScroll;
+      const { scroll, bodyScroll, listScroll, key } = resultsPosition.current;
+      if (discoverBody.current) discoverBody.current.scrollTop = bodyScroll;
+      if (resultsList.current) resultsList.current.scrollTop = listScroll;
       window.scrollTo({ top: scroll, behavior: "instant" });
       const row = key ? discoverSection.current?.querySelector<HTMLButtonElement>(`[data-skill-key="${CSS.escape(key)}"]`) : undefined;
       const target = (shouldFocusOpen && openButton.current) || row || (mode === "catalog" ? searchInput : repoInput).current;
@@ -275,7 +277,10 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   }
 
   function rememberResults(key: string) {
-    resultsPosition.current = { key, scroll: window.scrollY, listScroll: catalogRows.current?.scrollTop ?? 0 };
+    resultsPosition.current = {
+      key, scroll: window.scrollY, bodyScroll: discoverBody.current?.scrollTop ?? 0,
+      listScroll: resultsList.current?.scrollTop ?? 0,
+    };
   }
 
   function openSkill(skill: SkillSelection) {
@@ -360,8 +365,9 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   const backLabel = externalSkill && origin ? origin.label : "Back to results";
   const back = externalSkill && origin ? goBack : returnToList;
   const catalogLoading = mode === "catalog" && status === "loading" && !reviewing;
+  const browsing = !reviewing && (mode === "catalog" || !!repository && !detail);
 
-  return <section ref={discoverSection} className="section discover" data-compact-detail={detail && !!display} data-review={reviewing} aria-label="Discover">
+  const body = <>
     {!reviewing && <div className="discover-header">
       {mode === "catalog" && discoverRequest && origin && <BackButton onClick={goBack}>{origin.label}</BackButton>}
       {mode === "repository" && <div className="controls">
@@ -386,7 +392,6 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
           </label>
           <Button ref={addRepositoryButton} size="lg" variant="outline" onClick={sourceForm}>Add repository</Button>
         </div>
-        {selectionActions && (catalogLoading || !rows.length) && selectionActions}
       </> : repository ? <div className="section-header">
         <div><h2>{repository.repository.sourceId}</h2>
           <p className="quiet">Repository source · {rows.length} {rows.length === 1 ? "skill" : "skills"}</p></div>
@@ -425,8 +430,8 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
       <LoadingPlaceholder label="Listing repository skills" />
     </div>}
 
-    {!reviewing && mode === "repository" && repository && !detail && <>
-      {rows.length ? <ul className="rows repository-rows" aria-label="Repository skills">
+    {!reviewing && mode === "repository" && repository && !detail && <div className="discover-results discover-repository-results">
+      {rows.length ? <ul className="rows repository-rows" aria-label="Repository skills" ref={resultsList}>
         {rows.map((item, index) => <li className="skill-row repository-selectable" key={item.ref.name + index}>
           {selectionControl(item)}
           <span className="row-primary">
@@ -438,14 +443,13 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
           <Button variant="outline" data-skill-key={skillKey(item.ref)} onClick={() => openSkill(item)}>Open</Button>
         </li>)}
       </ul> : <EmptyState title="No skills found" detail="This repository did not list any compatible skills." />}
-      {selectionActions}
-      <div className="controls">
+      <div className="controls discover-repository-links">
         {repository.repositoryUrl && <Button variant="outline" onClick={() => {
           void request("openExternal", { url: repository.repositoryUrl }).catch((failure) => setRepoError(messageFor(failure)));
         }}>Open repository</Button>}
         <Button variant="ghost" onClick={sourceForm}>Add another repository</Button>
       </div>
-    </>}
+    </div>}
 
     {catalogLoading ? <div className="discover-grid" aria-busy="true">
       <div className="discover-results discover-loading">
@@ -458,7 +462,7 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
     </div> : ((mode === "catalog" && rows.length > 0) || display) && <div className="discover-grid">
       {!reviewing && mode === "catalog" && <div className="discover-results" aria-busy={status === "loading"}>
         <h3 className="split-title">{query.trim() ? `${rows.length} ${rows.length === 1 ? "result" : "results"}` : "Browse skills"}</h3>
-        <ul className="rows" aria-label="Skills" ref={catalogRows}>
+        <ul className="rows" aria-label="Skills" ref={resultsList}>
           {rows.map((item) => {
             const key = skillKey(item.ref);
             return <li className="discover-selectable" key={item.catalog?.id ?? key} data-metric-key={item.catalog?.source?.toLowerCase()}>
@@ -484,7 +488,6 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
             </li>;
           })}
         </ul>
-        {selectionActions}
       </div>}
       {display && <div className="discover-detail">
         {view === "summary" && <BackButton ref={compactBack} className="compact-back" onClick={returnToList}>Back to results</BackButton>}
@@ -506,6 +509,12 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
           onInstall={() => installSkill(display)} />}
       </div>}
     </div>}
+  </>;
+
+  return <section ref={discoverSection} className="section discover" data-compact-detail={detail && !!display}
+    data-mode={mode} data-review={reviewing} data-scroll-results={browsing || undefined} aria-label="Discover">
+    <div className="discover-body" ref={discoverBody}>{body}</div>
+    {browsing && selectionActions && <div className="discover-selection-slot">{selectionActions}</div>}
   </section>;
 }
 

@@ -89,19 +89,27 @@ try {
                 const name = String(message.payload.query).slice("batch-".length);
                 return result({ status: "ok", skills: exampleRows.filter((item) => item.name === name) });
               }
-              const extra = message.payload?.query === "interface" ? Array.from({ length: 6 }, (_, index) => ({
+              const extraCount = message.payload?.query === "interface" ? 6
+                : message.payload?.query === "many-skills-fixture" ? 30 : 0;
+              const extra = Array.from({ length: extraCount }, (_, index) => ({
                 ...entry, id: entry.id + index, name: `fixture-skill-${index}`, skillName: `fixture-skill-${index}`,
-              })) : [];
+              }));
               const value = { status: "ok", skills: [entry, ...exampleRows, ...extra] };
               if (["design", "pending-catalog-fixture"].includes(String(message.payload?.query))) {
                 return setTimeout(() => result(value), 450);
               }
               return result(value);
             }
-            case "repository": return setTimeout(() => result({
-              repository: { sourceId: entry.source, source: skill.source }, repositoryUrl: "https://github.com/pbakaus/impeccable",
-              skills: [{ ref: skill, summary: "Design and refine product interfaces." }],
-            }), 200);
+            case "repository": {
+              const many = message.payload?.source === "fixture/many-skills";
+              return setTimeout(() => result({
+                repository: { sourceId: entry.source, source: skill.source }, repositoryUrl: "https://github.com/pbakaus/impeccable",
+                skills: Array.from({ length: many ? 30 : 1 }, (_, index) => ({
+                  ref: many ? { ...skill, name: `repository-skill-${index}` } : skill,
+                  summary: "Design and refine product interfaces.",
+                })),
+              }), 200);
+            }
             case "metadata": {
               const source = message.payload?.sourceOnly;
               if (source === entry.source && inventoryFixture.delayRepositoryStars) {
@@ -653,6 +661,44 @@ try {
   await capture("install-dialog-narrow");
   await page.keyboard.press("Escape");
   await expect(installSelected).toBeFocused();
+  await page.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await catalogSearch.fill("many-skills-fixture");
+  await expect(page.getByRole("heading", { name: "35 results" })).toBeVisible();
+  await results.getByRole("checkbox", { name: "Select impeccable for installation" }).check();
+  for (const [width, height] of [[1280, 1300], [1200, 520], [720, 380], [360, 420]]) {
+    await page.setViewportSize({ width, height });
+    await expect(installSelected, `Install selected fits in the ${width} × ${height} editor`).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Clear selection", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(results).toBeInViewport({ ratio: 0.1 });
+    const scroll = await results.evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+      return { list: list.scrollTop, page: document.documentElement.scrollHeight - window.innerHeight };
+    });
+    expect(scroll.list, "the results scroll within the editor").toBeGreaterThan(0);
+    expect(scroll.page, "the page fits the editor height").toBeLessThanOrEqual(1);
+    await expect(installSelected).toBeInViewport({ ratio: 1 });
+    await capture(`discover-selection-${width}x${height}`);
+  }
+  await installSelected.click();
+  await expect(singleDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(installSelected).toBeFocused();
+  await page.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await page.getByRole("button", { name: "Add repository", exact: true }).click();
+  await page.getByLabel("Repository URL or shorthand").fill("fixture/many-skills");
+  await page.getByRole("button", { name: "List skills", exact: true }).click();
+  await repositoryRows.getByRole("checkbox", { name: "Select repository-skill-0 for installation" }).check();
+  await expect(installSelected).toBeInViewport({ ratio: 1 });
+  const repositoryPreview = repositoryRows.getByRole("button", { name: "Open", exact: true }).nth(8);
+  await repositoryPreview.scrollIntoViewIfNeeded();
+  const repositoryScroll = await repositoryRows.evaluate((list) => list.scrollTop);
+  expect(repositoryScroll).toBeGreaterThan(0);
+  await repositoryPreview.click();
+  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await expect(repositoryPreview).toBeFocused();
+  await expect.poll(() => repositoryRows.evaluate((list) => list.scrollTop)).toBe(repositoryScroll);
+  await expect(installSelected).toBeInViewport({ ratio: 1 });
   expect(errors).toEqual([]);
   console.log("Verified browser theme persistence, keyboard tabs, file inspection, install, favorites, recommendations, and narrow layout.");
 } finally {

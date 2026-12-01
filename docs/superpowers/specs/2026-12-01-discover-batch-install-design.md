@@ -14,4 +14,6 @@ A batch reuses the host's install review for exact skill references. The Saved c
 
 Use the existing editor palette and Base UI shadcn components. Update the local Penpot boards and export the editable file before changing the interface.
 
-The editable Penpot export includes **Discover · Batch install** and **Discover · Single-skill install** flows, plus repository, Saved, and narrow editor boards. [Editable design](../../../design/penpot/skills-manager.penpot)
+The editable Penpot export includes **Discover · Batch install** and **Discover · Single-skill install** flows, plus repository, Saved, and narrow editor boards.
+
+The **Viewport-height Discover** and **Short editor Discover** boards show how search results use the editor height. The results list scrolls within the page, with the selection count and install actions below it. In shallow editor splits, the area above the selection bar can also scroll to keep the search and results reachable. [Editable design](../../../design/penpot/skills-manager.penpot)
