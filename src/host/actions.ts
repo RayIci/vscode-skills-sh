@@ -5,6 +5,7 @@ import recommendations from "../data/recommendations.json";
 import type { InstalledSkill, Scope, SkillRef } from "../shared/contracts";
 import { record, type RequestName } from "../shared/protocol";
 import { parseRecommendations } from "../shared/recommendations";
+import { MAX_INSTALL_SKILLS } from "../shared/skill-identity";
 import { CatalogClient } from "./catalog";
 import { createSkillsRunner } from "./cli/runner";
 import { createSkillsCli } from "./cli/skills";
@@ -118,6 +119,13 @@ function savedAction(value: unknown): SavedAction {
 function requireWorkspaceTrust(scope: Scope) {
   if (scope.kind === "workspace" && !vscode.workspace.isTrusted) {
     throw new Error("Trust this workspace before managing its installed skills.");
+  }
+}
+
+function inventorySourceId(item: InstalledSkill) {
+  for (const source of [item.lockEntry?.sourceUrl, item.sourceUrl, item.lockEntry?.source, item.source]) {
+    if (!source) continue;
+    try { return parseRepositorySource(source).sourceId; } catch { /* Older records may only have a usable source name. */ }
   }
 }
 
@@ -265,7 +273,7 @@ export function createPanelActions(
           return operations.getAgentTargets(scopeFrom(input.scope));
         case "inventory": {
           const scope = scopeFrom(input.scope);
-          const rows = await operations.getInventory(scope);
+          const rows = (await operations.getInventory(scope)).map((item) => ({ ...item, sourceId: inventorySourceId(item) }));
           if (!signal.aborted) inventorySnapshots.set(inventoryKey(scope), rows);
           return rows;
         }
@@ -287,7 +295,9 @@ export function createPanelActions(
         case "check":
           return cli.check(scopeFrom(input.scope), signal);
         case "reviewInstall": {
-          if (!Array.isArray(input.skills) || input.skills.length > 50) throw new Error("Choose up to 50 skills per install.");
+          if (!Array.isArray(input.skills) || input.skills.length > MAX_INSTALL_SKILLS) {
+            throw new Error(`Choose up to ${MAX_INSTALL_SKILLS} skills per install.`);
+          }
           return operations.reviewInstall({
             scope: scopeFrom(input.scope), skills: input.skills.map(skillFrom),
             agentIds: names(input.agentIds, 100), acceptReplacements: input.acceptReplacements === true,

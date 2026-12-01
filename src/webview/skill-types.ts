@@ -13,4 +13,5 @@ export interface SkillSelection {
   repositoryUrl?: string;
   destinationHint?: "global" | "workspace";
   existingInstallation?: { scope: Scope; agents: string[] };
+  viewSource?: boolean;
 }

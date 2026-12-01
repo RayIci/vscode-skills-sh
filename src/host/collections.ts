@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { InstallOutcome, Scope, SkillRef } from "../shared/contracts";
-import { sanitizeInstallName } from "./cli/skills";
+import { sanitizeInstallName } from "../shared/skill-identity";
 import type { InstallConflict, InstallReview, Operations } from "./operations";
 import { savedSkillId, type SavedEntry, type SavedStore } from "./saved";
 

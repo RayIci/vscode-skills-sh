@@ -1,16 +1,19 @@
-import { ChevronRight, Search, Star } from "lucide-react";
+import { Checkbox } from "@base-ui/react/checkbox";
+import { Check, ChevronRight, Search, Star } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CatalogSearch, CatalogSkill } from "../host/catalog";
 import type { SavedState } from "../host/saved";
-import type { Scope } from "../shared/contracts";
+import type { InstalledSkill, InstallOutcome, Scope, SkillRef } from "../shared/contracts";
 import type { FolderInfo } from "../shared/protocol";
+import { matchesInstalledSkill, MAX_INSTALL_SKILLS, sanitizeInstallName } from "../shared/skill-identity";
 import { request } from "./bridge";
 import { BackButton } from "./components/BackButton";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { countLabel, EmptyState, GitHubStarCount, messageFor, Notice } from "./feedback";
-import { InstallReview } from "./InstallReview";
+import { InstalledInspector } from "./InstalledInspector";
 import { SkillReview, type SkillView } from "./SkillReview";
 import { skillKey, type SkillSelection } from "./skill-types";
 import { pollMissingMetric, useVisibleMetrics } from "./use-visible-metrics";
@@ -32,11 +35,18 @@ interface Props {
   trusted: boolean;
   externalSkill?: SkillSelection;
   discoverRequest?: { mode: "catalog" | "repository" };
-  onInstalled(): void;
-  onViewInstalled(scope: Scope): void;
+  hostReady: boolean;
+  inventoryEpoch: number;
+  onInstall(skills: SkillSelection[], onOutcomes?: (outcomes: InstallOutcome[]) => void, fallbackFocus?: () => HTMLElement | null): void;
+  onManageInstalled(item: InstalledSkill): void;
 }
 
-export function Discover({ active, origin, query, onQuery, folders, folder, trusted, externalSkill, discoverRequest, onInstalled, onViewInstalled }: Props) {
+const scopeKey = (scope: Scope) => scope.kind === "global" ? "global" : scope.folderUri;
+const installedOutcome = ({ status }: InstallOutcome) => status === "installed" || status === "skipped";
+const selectionKey = ({ sourceId, name, ref, path }: SkillRef) => JSON.stringify([sourceId, name, ref, path]);
+
+export function Discover({ active, origin, query, onQuery, folders, folder, trusted, externalSkill, discoverRequest,
+  hostReady, inventoryEpoch, onInstall, onManageInstalled }: Props) {
   const [items, setItems] = useState<SkillSelection[]>([]);
   const [repositoryStars, setRepositoryStars] = useState<Record<string, number | null>>({});
   const [selected, setSelected] = useState<SkillSelection>();
@@ -51,7 +61,10 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   const [error, setError] = useState("");
   const [repoError, setRepoError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [install, setInstall] = useState<SkillSelection>();
+  const [selection, setSelection] = useState<SkillSelection[]>([]);
+  const [inventory, setInventory] = useState<Record<string, InstalledSkill[]>>({});
+  const [viewSource, setViewSource] = useState(false);
+  const [copyKey, setCopyKey] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   const [savedState, setSavedState] = useState<SavedState>();
   const [savedError, setSavedError] = useState("");
@@ -62,19 +75,41 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
   const repoInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const addRepositoryButton = useRef<HTMLButtonElement>(null);
-  const installButton = useRef<HTMLButtonElement>(null);
-  const installScroll = useRef(0);
   const catalogRows = useRef<HTMLUListElement>(null);
   const compactBack = useRef<HTMLButtonElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const discoverSection = useRef<HTMLElement>(null);
   const resultsPosition = useRef({ scroll: 0, listScroll: 0, key: "" });
   const rowsRevision = useMemo(() => JSON.stringify(items.map((item) => item.catalog?.id)), [items]);
-  const stars = useVisibleMetrics(catalogRows, active && !install && mode === "catalog" && view === "summary" && status === "ready",
+  const stars = useVisibleMetrics(catalogRows, active && mode === "catalog" && view === "summary" && status === "ready",
     rowsRevision, (source, signal) => request<number | null>("metadata", { sourceOnly: source }, signal),
     (value) => value === null, null);
   const repositorySource = repository?.repository.sourceId;
   const repositoryOnGitHub = repository?.repository.source.startsWith("https://github.com/");
+  const folderUris = useMemo(() => trusted ? folders.map(({ uri }) => uri) : [], [folders, trusted]);
+  const installed = useMemo(() => {
+    const preferred = folder && folderUris.includes(folder.uri) ? [folder.uri] : [];
+    return [...preferred, "global", ...folderUris.filter((uri) => uri !== folder?.uri)]
+      .flatMap((key) => inventory[key] ?? []);
+  }, [folder, folderUris, inventory]);
+
+  useEffect(() => {
+    if (!active || !hostReady) return;
+    const controller = new AbortController();
+    const scopes: Scope[] = [{ kind: "global" }, ...folderUris.map((folderUri): Scope => ({ kind: "workspace", folderUri }))];
+    for (const scope of scopes) {
+      void request<InstalledSkill[]>("inventory", { scope }, controller.signal).then(
+        (items) => {
+          if (!controller.signal.aborted) setInventory((old) => ({ ...old, [scopeKey(scope)]: items }));
+        },
+        () => {
+          if (controller.signal.aborted) return;
+          setInventory((old) => ({ ...old, [scopeKey(scope)]: [] }));
+        },
+      );
+    }
+    return () => controller.abort();
+  }, [active, hostReady, inventoryEpoch, folderUris]);
 
   useEffect(() => {
     if (!active || mode !== "repository" || view !== "summary" || !repositorySource) return;
@@ -106,7 +141,8 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
     setDetail(true);
     setMode("catalog");
     setView("files");
-    setInstall(externalSkill.destinationHint ? externalSkill : undefined);
+    setViewSource(!!externalSkill.viewSource);
+    setCopyKey(undefined);
   }, [externalSkill]);
 
   useEffect(() => {
@@ -120,7 +156,8 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
     setDetail(false);
     setSelected(undefined);
     setView("summary");
-    setInstall(undefined);
+    setViewSource(false);
+    setCopyKey(undefined);
   }, [discoverRequest]);
 
   useEffect(() => {
@@ -221,7 +258,6 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
 
   function goBack() {
     if (!origin) { returnToList(); return; }
-    setInstall(undefined);
     setSelected(undefined);
     setDetail(false);
     setView("summary");
@@ -247,6 +283,8 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
     setSelected(skill);
     setDetail(true);
     setView("files");
+    setViewSource(false);
+    setCopyKey(undefined);
   }
 
   function updateSaved(data: SavedState) {
@@ -269,19 +307,61 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
     }
   }
 
-  function returnFromInstall() {
-    setInstall(undefined);
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: installScroll.current, behavior: "instant" });
-      installButton.current?.focus({ preventScroll: true });
+  function chooseSkill(item: SkillSelection, checked: boolean) {
+    const key = selectionKey(item.ref);
+    setSelection((selected) => {
+      if (!checked) return selected.filter(({ ref }) => selectionKey(ref) !== key);
+      if (selected.length >= MAX_INSTALL_SKILLS || selected.some(({ ref }) =>
+        sanitizeInstallName(ref.name) === sanitizeInstallName(item.ref.name))) return selected;
+      return [...selected, item];
     });
   }
+
+  function installSkill(item: SkillSelection) {
+    onInstall([item], (outcomes) => {
+      if (outcomes.some(installedOutcome)) setViewSource(false);
+    }, () => discoverSection.current?.querySelector("h2[tabindex='-1']") ?? null);
+  }
+
+  function installSelection() {
+    onInstall(selection, (outcomes) => {
+      const completed = new Set(outcomes.filter(installedOutcome).map(({ name }) => name));
+      const keys = new Set(selection.filter(({ ref }) => completed.has(ref.name)).map(({ ref }) => selectionKey(ref)));
+      setSelection((selected) => selected.filter(({ ref }) => !keys.has(selectionKey(ref))));
+    }, () => mode === "catalog" ? searchInput.current : discoverSection.current?.querySelector("button[data-skill-key]") ?? null);
+  }
+
+  function selectionControl(item: SkillSelection) {
+    const selected = selection.some(({ ref }) => selectionKey(ref) === selectionKey(item.ref));
+    const nameTaken = selection.some(({ ref }) => sanitizeInstallName(ref.name) === sanitizeInstallName(item.ref.name));
+    const disabled = !selected && (nameTaken || selection.length >= MAX_INSTALL_SKILLS);
+    return <Checkbox.Root className="install-checkbox discover-select" checked={selected} disabled={disabled}
+      aria-label={`Select ${item.title ?? item.ref.name} for installation`}
+      title={disabled ? (nameTaken ? "A selected skill already uses this install name." : `Select up to ${MAX_INSTALL_SKILLS} skills.`) : undefined}
+      onCheckedChange={(checked) => chooseSkill(item, checked)}>
+      <Checkbox.Indicator><Check aria-hidden="true" /></Checkbox.Indicator>
+    </Checkbox.Root>;
+  }
+
+  const selectionActions = selection.length > 0 && <div className="discover-selection">
+    <strong role="status">{selection.length} selected</strong>
+    <div className="controls">
+      <Button variant="ghost" onClick={() => setSelection([])}>Clear selection</Button>
+      <Button onClick={installSelection}>Install selected</Button>
+    </div>
+  </div>;
+
   const reviewing = view !== "summary";
   const rows = mode === "repository" ? repository?.skills ?? [] : items;
   const display = selected ?? (mode === "catalog" ? rows[0] : undefined);
+  const copies = display ? installed.filter((item) => matchesInstalledSkill(display.ref, item)) : [];
+  const displayedCopy = copies.find((item) => scopeKey(item.scope) === copyKey) ?? copies[0];
+  const waitingForInventory = hostReady && !displayedCopy && (!inventory.global || folderUris.some((uri) => !inventory[uri]));
+  const backLabel = externalSkill && origin ? origin.label : "Back to results";
+  const back = externalSkill && origin ? goBack : returnToList;
   const catalogLoading = mode === "catalog" && status === "loading" && !reviewing;
 
-  const inspector = <section ref={discoverSection} hidden={!!install} className="section discover" data-compact-detail={detail && !!display} data-review={reviewing} aria-label="Discover">
+  return <section ref={discoverSection} className="section discover" data-compact-detail={detail && !!display} data-review={reviewing} aria-label="Discover">
     {!reviewing && <div className="discover-header">
       {mode === "catalog" && discoverRequest && origin && <BackButton onClick={goBack}>{origin.label}</BackButton>}
       {mode === "repository" && <div className="controls">
@@ -306,6 +386,7 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
           </label>
           <Button ref={addRepositoryButton} size="lg" variant="outline" onClick={sourceForm}>Add repository</Button>
         </div>
+        {selectionActions && (catalogLoading || !rows.length) && selectionActions}
       </> : repository ? <div className="section-header">
         <div><h2>{repository.repository.sourceId}</h2>
           <p className="quiet">Repository source · {rows.length} {rows.length === 1 ? "skill" : "skills"}</p></div>
@@ -346,15 +427,18 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
 
     {!reviewing && mode === "repository" && repository && !detail && <>
       {rows.length ? <ul className="rows repository-rows" aria-label="Repository skills">
-        {rows.map((item, index) => <li className="skill-row" key={item.ref.name + index}>
+        {rows.map((item, index) => <li className="skill-row repository-selectable" key={item.ref.name + index}>
+          {selectionControl(item)}
           <span className="row-primary">
-            <strong>{item.title ?? item.ref.name}{favoriteKeys.has(skillKey(item.ref)) && <FavoriteStar />}</strong>
+            <strong>{item.title ?? item.ref.name}{favoriteKeys.has(skillKey(item.ref)) && <FavoriteStar />}
+              {installed.some((copy) => matchesInstalledSkill(item.ref, copy)) && <InstalledBadge />}</strong>
             <small>{item.summary}</small>
           </span>
           <GitHubStarCount value={repositoryStars[item.ref.sourceId]} />
           <Button variant="outline" data-skill-key={skillKey(item.ref)} onClick={() => openSkill(item)}>Open</Button>
         </li>)}
       </ul> : <EmptyState title="No skills found" detail="This repository did not list any compatible skills." />}
+      {selectionActions}
       <div className="controls">
         {repository.repositoryUrl && <Button variant="outline" onClick={() => {
           void request("openExternal", { url: repository.repositoryUrl }).catch((failure) => setRepoError(messageFor(failure)));
@@ -377,7 +461,8 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
         <ul className="rows" aria-label="Skills" ref={catalogRows}>
           {rows.map((item) => {
             const key = skillKey(item.ref);
-            return <li key={item.catalog?.id ?? key} data-metric-key={item.catalog?.source?.toLowerCase()}>
+            return <li className="discover-selectable" key={item.catalog?.id ?? key} data-metric-key={item.catalog?.source?.toLowerCase()}>
+              {selectionControl(item)}
               <button type="button" className="skill-row discover-row" data-skill-key={key} aria-pressed={display === item}
                 onClick={() => {
                   rememberResults(key);
@@ -388,7 +473,8 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
                   });
                 }}>
                 <span className="row-primary">
-                  <strong>{item.title ?? item.ref.name}{favoriteKeys.has(key) && <FavoriteStar />}</strong>
+                  <strong>{item.title ?? item.ref.name}{favoriteKeys.has(key) && <FavoriteStar />}
+                    {installed.some((copy) => matchesInstalledSkill(item.ref, copy)) && <InstalledBadge />}</strong>
                   <small>{item.ref.sourceId}</small>
                 </span>
                 <span className="metric">{countLabel(item.catalog?.installs, "installs")}</span>
@@ -398,29 +484,79 @@ export function Discover({ active, origin, query, onQuery, folders, folder, trus
             </li>;
           })}
         </ul>
+        {selectionActions}
       </div>}
-      {display && !install?.destinationHint && <div className="discover-detail">
+      {display && <div className="discover-detail">
         {view === "summary" && <BackButton ref={compactBack} className="compact-back" onClick={returnToList}>Back to results</BackButton>}
-        <SkillReview key={skillKey(display.ref)} active={active && !install} skill={display} view={view} onView={setView}
+        {view === "files" && !viewSource && waitingForInventory ? <div className="section" aria-busy="true">
+          <BackButton onClick={back}>{backLabel}</BackButton>
+          <LoadingPlaceholder label="Checking for an installed copy" kind="summary" />
+        </div> : view === "files" && !viewSource && displayedCopy ? <DiscoverInstalledPreview
+          key={JSON.stringify([scopeKey(displayedCopy.scope), displayedCopy.name])}
+          item={displayedCopy} copies={copies} skill={display} folders={folders} folder={folder} trusted={trusted}
+          onCopy={(item) => setCopyKey(scopeKey(item.scope))} onManage={() => onManageInstalled(displayedCopy)}
+          onShowSource={() => setViewSource(true)} onInstall={installSkill}
+          backLabel={backLabel} onBack={back}
+          stars={stars[(display.catalog?.source ?? display.ref.sourceId).toLowerCase()] ?? repositoryStars[display.ref.sourceId]} />
+          : <SkillReview key={skillKey(display.ref)} active={active} skill={display} view={view} onView={setView}
+          installed={displayedCopy}
           savedState={savedState} savedError={savedError} onSaved={updateSaved} onRetrySaved={() => setSavedRefresh((value) => value + 1)}
-          openButton={openButton} onOpen={() => openSkill(display)} onBack={externalSkill && origin ? goBack : returnToList}
-          backLabel={externalSkill && origin ? origin.label : "Back to results"} installButton={installButton}
-          stars={stars[(display.catalog?.source ?? display.ref.sourceId).toLowerCase()] ?? repositoryStars[display.ref.sourceId]} onInstall={() => {
-            installScroll.current = window.scrollY;
-            setInstall(display);
-          }} />
+          openButton={openButton} onOpen={() => openSkill(display)} onBack={back} backLabel={backLabel}
+          stars={stars[(display.catalog?.source ?? display.ref.sourceId).toLowerCase()] ?? repositoryStars[display.ref.sourceId]}
+          onInstall={() => installSkill(display)} />}
       </div>}
     </div>}
   </section>;
-  return <>
-    {install && <InstallReview skill={install} folders={folders} folder={folder} trusted={trusted}
-      backLabel={install.destinationHint ? origin?.label : undefined}
-      onBack={install.destinationHint && origin ? goBack : returnFromInstall} onInstalled={onInstalled} onViewInstalled={(scope) => {
-        setInstall(undefined);
-        onViewInstalled(scope);
-      }} />}
-    {inspector}
-  </>;
+}
+
+function DiscoverInstalledPreview({ item, copies, skill, stars, folders, folder, trusted, backLabel, onBack, onCopy,
+  onManage, onShowSource, onInstall }: {
+  item: InstalledSkill;
+  copies: InstalledSkill[];
+  skill: SkillSelection;
+  stars?: number | null;
+  folders: FolderInfo[];
+  folder?: FolderInfo;
+  trusted: boolean;
+  backLabel: string;
+  onBack(): void;
+  onCopy(item: InstalledSkill): void;
+  onManage(): void;
+  onShowSource(): void;
+  onInstall(skill: SkillSelection): void;
+}) {
+  const [file, setFile] = useState("SKILL.md");
+  function label({ scope }: InstalledSkill) {
+    if (scope.kind === "global") return "Installed · Global";
+    const folderName = folders.find(({ uri }) => uri === scope.folderUri)?.name;
+    return folderName ? `Installed · Workspace · ${folderName}` : "Installed · Workspace";
+  }
+  const otherScope = item.scope.kind === "global" ? "workspace" : "global";
+  const otherAvailable = otherScope === "global" || trusted && !!folder;
+  const hasOther = copies.some(({ scope }) => scope.kind === otherScope &&
+    (scope.kind === "global" || scope.folderUri === folder?.uri));
+  return <InstalledInspector item={item} upstream={skill.ref} file={file} onSelect={setFile}
+    stars={stars} installs={skill.catalog?.installs} backLabel={backLabel} onBack={onBack}
+    status={<div className="controls installed-inspector-status">
+      {copies.length === 1 ? <Badge variant="secondary">{label(item)}</Badge> : copies.map((copy) =>
+        <Button key={scopeKey(copy.scope)} variant="outline" size="sm" aria-pressed={copy === item}
+          onClick={() => onCopy(copy)}>{label(copy)}</Button>)}
+      {item.status === "modified" && <Badge variant="outline">Local changes</Badge>}
+      {item.status === "untracked" && <Badge variant="outline">Untracked</Badge>}
+      {!!item.agents.length && <span className="quiet">{item.agents.join(", ")}</span>}
+    </div>}
+    actions={<>
+      <Button variant="outline" size="lg" onClick={onShowSource}>View source skill</Button>
+      {otherAvailable && !hasOther && <Button variant="outline" size="lg" onClick={() => onInstall({
+        ...skill, ref: { ...skill.ref, ref: item.lockEntry?.ref ?? skill.ref.ref },
+        destinationHint: otherScope, existingInstallation: { scope: item.scope, agents: item.agents },
+      })}>{otherScope === "global" ? "Install globally" : "Install in workspace"}</Button>}
+    </>}
+    primary={<Button size="lg" onClick={onManage}>Manage installation</Button>} />;
+}
+
+function InstalledBadge() {
+  return <Badge className="discover-installed-badge" variant="secondary">Installed</Badge>;
 }
 
 function FavoriteStar() {
@@ -434,6 +570,6 @@ function toSelection(skill: CatalogSkill): SkillSelection {
     catalog: skill,
     title: skill.name,
     repositoryUrl: `https://github.com/${skill.source}`,
-    ref: { sourceId: skill.source, name: skill.skillName, source: `https://github.com/${skill.source}.git` },
+    ref: { sourceId: skill.source.toLowerCase(), name: skill.skillName, source: `https://github.com/${skill.source}.git` },
   };
 }

@@ -30,11 +30,12 @@ try {
       id: "pbakaus/impeccable/impeccable", source: "pbakaus/impeccable",
       name: "impeccable", skillName: "impeccable", installs: 8400, url: "https://skills.sh/pbakaus/impeccable/impeccable",
     };
-    const scope = { kind: "workspace", folderUri: folder.uri };
+    type FixtureScope = { kind: "global" } | { kind: "workspace"; folderUri: string };
+    const scope: FixtureScope = { kind: "workspace", folderUri: folder.uri };
     const skill = { source: "https://github.com/pbakaus/impeccable.git", sourceId: entry.source, name: entry.name };
     const codex = { id: "codex", displayName: "Codex", path: ".agents/skills", sharedWith: ["universal"] };
     const installed = {
-      name: entry.name, source: entry.source, sourceUrl: null, sourceType: "github", scope,
+      name: entry.name, source: entry.source, sourceId: entry.source, sourceUrl: null, sourceType: "github", scope,
       path: "/fixture/.agents/skills/impeccable", status: "tracked", agents: ["Codex"], agentIds: ["codex"],
     };
     let state = JSON.parse(sessionStorage.getItem("view") ?? "null");
@@ -44,7 +45,7 @@ try {
     const completedReads: string[] = [];
     const exampleRows = [
       ["brainstorming", "obra/superpowers", 24100],
-      ["animate", "emilkowalski/skills", 5100],
+      ["animate", "EmilKowalski/Skills", 5100],
       ["systematic-debugging", "obra/superpowers", 12600],
       ["design-taste-frontend", "Leonxlnx/taste-skill", 31500],
     ].map(([name, source, installs]) => ({
@@ -58,7 +59,10 @@ try {
         transitions.push(`${event.target.dataset.slot ?? "route"}:${event.propertyName}`);
       }
     });
-    const inventoryFixture = { global: "none", extra: false, delayRepositoryStars: false };
+    const inventoryFixture = { workspace: "same", global: "none", extra: false, delayRepositoryStars: false };
+    const added: (Omit<typeof installed, "scope"> & { scope: FixtureScope })[] = [];
+    let reviewed: { skills: (typeof skill)[]; scope: FixtureScope } = { skills: [skill], scope };
+    let failAnimate = true;
     const metadataAttempts = new Map<string, number>();
     let searchFailed = false;
     Object.assign(window, {
@@ -80,6 +84,10 @@ try {
               if (message.payload?.query === "retry-catalog-fixture" && !searchFailed) {
                 searchFailed = true;
                 return result({ status: "unavailable", reason: "network" });
+              }
+              if (message.payload?.query === "batch-brainstorming" || message.payload?.query === "batch-animate") {
+                const name = String(message.payload.query).slice("batch-".length);
+                return result({ status: "ok", skills: exampleRows.filter((item) => item.name === name) });
               }
               const extra = message.payload?.query === "interface" ? Array.from({ length: 6 }, (_, index) => ({
                 ...entry, id: entry.id + index, name: `fixture-skill-${index}`, skillName: `fixture-skill-${index}`,
@@ -129,6 +137,7 @@ try {
             ]), 150);
             case "readInstalled": return setTimeout(() => result({
               kind: "text",
+              summary: "Design and refine product interfaces.",
               text: message.payload?.path === "SKILL.md"
                 ? (message.payload.scope as { kind: string }).kind === "global" ? "Global skill instructions." : "Workspace skill instructions."
                 : "Installed guide contents.",
@@ -136,15 +145,34 @@ try {
             case "agents": return setTimeout(() => result([
               codex, { id: "claude-code", displayName: "Claude Code", path: ".claude/skills", sharedWith: [] },
             ]), 95);
-            case "reviewInstall": return result({ id: "install-token", scope, skills: [skill], agentIds: [codex.id], targets: [codex], conflicts: [], commands: ["npx skills add pbakaus/impeccable"] });
-            case "install": return result([{ name: entry.name, status: "installed", scope }]);
+            case "reviewInstall": {
+              reviewed = message.payload as typeof reviewed;
+              return result({ id: "install-token", ...reviewed, agentIds: [codex.id], targets: [codex], conflicts: [],
+                commands: reviewed.skills.map((ref) => `npx skills add ${ref.sourceId} --skill ${ref.name}`) });
+            }
+            case "install": return result(reviewed.skills.map((ref) => {
+              if (ref.name === "animate" && failAnimate) {
+                failAnimate = false;
+                return { name: ref.name, status: "failed", scope: reviewed.scope, reason: "Fixture install failed." };
+              }
+              if (ref.name === entry.name) {
+                if (reviewed.scope.kind === "global") inventoryFixture.global = "both";
+                else inventoryFixture.workspace = "same";
+              } else added.push({ ...installed, name: ref.name, source: ref.sourceId, sourceId: ref.sourceId.toLowerCase(), scope: reviewed.scope });
+              return { name: ref.name, status: "installed", scope: reviewed.scope };
+            }));
             case "inventory": return (message.payload?.scope as { kind: string })?.kind === "global"
               ? result(inventoryFixture.global === "none" ? [] : [{
                 ...installed,
                 source: inventoryFixture.global === "different" ? "another/repository" : entry.source,
+                sourceId: inventoryFixture.global === "different" ? "another/repository" : entry.source,
                 scope: { kind: "global" },
                 path: "/global/.agents/skills/impeccable",
-              }]) : result([installed, ...(inventoryFixture.extra ? Array.from({ length: 18 }, (_, index) => ({
+              }]) : result([
+                { ...installed, source: inventoryFixture.workspace === "same" ? entry.source : "another/repository",
+                  sourceId: inventoryFixture.workspace === "same" ? entry.source : "another/repository" },
+                ...added,
+                ...(inventoryFixture.extra ? Array.from({ length: 18 }, (_, index) => ({
                 ...installed, name: `late-skill-${index}`, source: `fixture-owner/repo-${index}`,
               })) : [])]);
             case "check": return result((message.payload?.scope as { kind: string })?.kind === "workspace"
@@ -154,6 +182,9 @@ try {
               comparison: { status: "unavailable", reason: "Fixture comparison is unavailable." },
             });
             case "inventoryMetrics": return result({ installs: 8400, stars: message.payload?.name === "late-skill-16" ? 45600 : 6200 });
+            case "previewCollection": return result({
+              items: [{ id: "fixture-collection-skill", skill }], unresolved: [], collisions: [],
+            });
             case "readSaved": return setTimeout(() => result({ version: 1, favorites, repositories: [], collections }), 100);
             case "save": {
               if (message.payload?.type === "favorite.add") favorites = [skill];
@@ -277,14 +308,24 @@ try {
   await expect(page.getByText("Installed · Workspace · fixture", { exact: true })).toBeVisible();
   const installGlobally = page.getByRole("button", { name: "Install globally", exact: true });
   await installGlobally.click();
-  await expect(page.getByRole("heading", { name: "Install impeccable globally", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Install impeccable globally", exact: true })).toBeVisible();
   await expect(page.getByText("Skills global lock", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Back to Installed", exact: true }).click();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await expect(installGlobally).toBeFocused();
   const installedFiles = page.getByRole("navigation", { name: "Skill files" });
   await expect(page.getByText("Workspace skill instructions.")).toBeVisible();
   await capture("installed-workspace-inspector");
   await installedFiles.getByRole("button", { name: "reference/operate.md", exact: true }).click();
+  await expect(page.getByText("Installed guide contents.")).toBeVisible();
+  await installGlobally.click();
+  const globalDialog = page.getByRole("dialog", { name: "Install impeccable globally" });
+  await globalDialog.getByRole("checkbox", { name: /Codex/ }).check();
+  await globalDialog.getByRole("button", { name: "Confirm install" }).click();
+  await expect(page.getByRole("dialog", { name: "Installed" })).toBeVisible();
+  await expect(page.locator(".installed-inspector-status").getByText("Installed · Global", { exact: true })).toBeVisible();
+  await page.getByRole("dialog", { name: "Installed" }).getByRole("button", { name: "Done" }).click();
+  await expect(installedTitle).toBeFocused();
+  await expect(page.getByRole("button", { name: "Installed · Global", exact: true })).toBeVisible();
   await expect(page.getByText("Installed guide contents.")).toBeVisible();
   await installedFiles.getByRole("button", { name: "Open reference/operate.md in VS Code" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { traffic: Array<{ name?: string; payload?: { path?: string } }> }).traffic
@@ -328,13 +369,16 @@ try {
   await expect(page.getByText("Installed · Global", { exact: true })).toBeVisible();
   const installInWorkspace = page.getByRole("button", { name: "Install in workspace", exact: true });
   await installInWorkspace.click();
-  await expect(page.getByRole("heading", { name: "Install impeccable in workspace", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Install impeccable in workspace", exact: true })).toBeVisible();
   await expect(page.getByText("skills-lock.json", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Back to Installed", exact: true }).click();
+  await page.keyboard.press("Escape");
   await expect(installInWorkspace).toBeFocused();
   await expect(page.getByRole("button", { name: /Installed · Workspace/ })).toHaveCount(0);
   await installedBack.click();
   await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await page.evaluate(() => {
+    (window as unknown as { inventoryFixture: { workspace: string } }).inventoryFixture.workspace = "different";
+  });
   await page.getByRole("tab", { name: "Discover" }).click();
   await page.getByRole("button", { name: "Add repository" }).click();
   await page.getByLabel("Repository URL or shorthand").fill("pbakaus/impeccable");
@@ -434,11 +478,14 @@ try {
   await expect(documentPreview).toContainText("Craft guide contents.");
   const installSkill = page.getByRole("button", { name: "Install skill", exact: true });
   await installSkill.click();
-  await page.getByRole("button", { name: "Back to skill", exact: true }).click();
+  const singleDialog = page.getByRole("dialog", { name: "Install impeccable", exact: true });
+  await expect(singleDialog).toBeVisible();
+  await expect(documentPreview).toContainText("Craft guide contents.");
+  await page.keyboard.press("Escape");
   await expect(installSkill).toBeFocused();
   await expect(documentPreview).toContainText("Craft guide contents.");
   await installSkill.click();
-  await expect(page.getByRole("button", { name: "Back to skill", exact: true })).toBeVisible();
+  await expect(singleDialog).toBeVisible();
   await page.getByRole("checkbox", { name: /Codex/ }).check();
   await capture("install-review");
   await page.getByRole("button", { name: "Copy command" }).click();
@@ -446,9 +493,22 @@ try {
   await page.getByRole("button", { name: "Back to install" }).click();
   await page.getByRole("button", { name: "Confirm install" }).click();
   await expect(page.getByRole("list", { name: "Installation results" })).toContainText("Installed");
-  await page.getByRole("button", { name: "View Installed", exact: true }).click();
+  await expect(page.locator(".discover .review-document")).toContainText("Workspace skill instructions.");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Discover" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Installed · Workspace · fixture", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to results" }).click();
+  await expect(results.getByRole("button", { name: /^impeccable.*installs/ })).toContainText("Installed");
+  await openSkill.click();
+  await expect(documentPreview).toContainText("Workspace skill instructions.");
+  await page.getByRole("button", { name: "Manage installation" }).click();
   await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: "Installed", exact: true }).locator(".review-document")).toContainText("Workspace skill instructions.");
+  await installedBack.click();
   await expect(page.getByRole("table", { name: "Installed skills" })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { inventoryFixture: { workspace: string } }).inventoryFixture.workspace = "different";
+  });
   await page.getByRole("tab", { name: "Discover" }).click();
   await page.getByRole("button", { name: "Back to results" }).click();
 
@@ -486,6 +546,11 @@ try {
   await page.getByRole("button", { name: "Back to Saved", exact: true }).click();
   await expect(page.getByRole("heading", { name: "My work" })).toBeVisible();
   await expect(collectionSkill).toBeFocused();
+  const installCollection = page.getByRole("button", { name: "Install all", exact: true });
+  await installCollection.click();
+  await expect(page.getByRole("dialog", { name: "Install collection" })).toContainText("impeccable");
+  await page.keyboard.press("Escape");
+  await expect(installCollection).toBeFocused();
 
   await page.getByRole("tab", { name: "Recommendations" }).click();
   await page.getByRole("button", { name: "Planning", exact: true }).click();
@@ -543,6 +608,51 @@ try {
   await expect(catalogSkeleton).toHaveCount(0);
   await page.getByRole("button", { name: "Retry search", exact: true }).click();
   await expect(results.getByRole("button", { name: /impeccable/ })).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 728 });
+  await catalogSearch.fill("batch-brainstorming");
+  await results.getByRole("checkbox", { name: "Select brainstorming for installation" }).check();
+  await catalogSearch.fill("batch-animate");
+  await results.getByRole("checkbox", { name: "Select animate for installation" }).check();
+  await expect(results.getByRole("button", { name: /^brainstorming.*installs/ })).toHaveCount(0);
+  await expect(page.getByText("2 selected", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Install selected", exact: true }).click();
+  const batchDialog = page.getByRole("dialog", { name: "Install 2 skills" });
+  await expect(batchDialog).toBeVisible();
+  await expect(batchDialog.getByText("brainstorming", { exact: true })).toBeVisible();
+  await expect(batchDialog.getByText("animate", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(batchDialog).toBeHidden();
+  const installSelected = page.getByRole("button", { name: "Install selected", exact: true });
+  await expect(installSelected).toBeFocused();
+  await installSelected.click();
+  await batchDialog.getByRole("checkbox", { name: /Codex/ }).check();
+  await capture("batch-install-dialog");
+  await batchDialog.getByRole("button", { name: "Confirm install" }).click();
+  const batchResult = page.getByRole("dialog", { name: "Install results" });
+  await expect(batchResult.getByRole("list", { name: "Installation results" })).toContainText("Fixture install failed.");
+  await expect(batchResult.getByRole("listitem").filter({ hasText: "brainstorming" })).toContainText("Installed");
+  await batchResult.getByRole("button", { name: "Retry failed" }).click();
+  const retryDialog = page.getByRole("dialog", { name: "Install animate", exact: true });
+  await expect(retryDialog.getByRole("list", { name: "Skills to install" })).toHaveText(/animate/);
+  await expect(retryDialog.getByText("brainstorming", { exact: true })).toHaveCount(0);
+  await retryDialog.getByRole("button", { name: "Confirm install" }).click();
+  await expect(page.locator(".discover-summary")).toContainText("Installed");
+  await page.getByRole("dialog", { name: "Installed" }).getByRole("button", { name: "Done", exact: true }).click();
+  await expect(installSelected).toHaveCount(0);
+  await expect(catalogSearch).toBeFocused();
+  await expect(results.getByRole("button", { name: /^animate.*installs/ })).toContainText("Installed");
+  await catalogSearch.fill("animate");
+  await expect(results.getByRole("button", { name: /^brainstorming.*installs/ })).toContainText("Installed");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await results.getByRole("checkbox", { name: "Select animate for installation" }).check();
+  await installSelected.click();
+  await expect(retryDialog).toBeVisible();
+  await retryDialog.getByRole("checkbox", { name: /Codex/ }).check();
+  await expect(retryDialog.getByRole("button", { name: "Confirm install" })).toBeInViewport();
+  expect((await retryDialog.boundingBox())!.width).toBeLessThan(360);
+  await capture("install-dialog-narrow");
+  await page.keyboard.press("Escape");
+  await expect(installSelected).toBeFocused();
   expect(errors).toEqual([]);
   console.log("Verified browser theme persistence, keyboard tabs, file inspection, install, favorites, recommendations, and narrow layout.");
 } finally {

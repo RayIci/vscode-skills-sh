@@ -136,8 +136,7 @@ a { color: var(--accent-text); }
 }
 .manager [data-slot="tabs-content"] { min-width: 0; }
 .manager [data-slot="tabs-content"][hidden],
-.manager [data-slot="tabs-content"][inert],
-.manager .discover[hidden] { display: none; }
+.manager [data-slot="tabs-content"][inert] { display: none; }
 .section { display: grid; align-content: start; gap: 18px; min-width: 0; }
 .section-header { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 12px; }
 .section-header > div { display: grid; gap: 5px; }

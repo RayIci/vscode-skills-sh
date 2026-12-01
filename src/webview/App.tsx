@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Scope } from "../shared/contracts";
+import type { InstalledSkill, InstallOutcome, Scope } from "../shared/contracts";
 import { isTab, tabs, type FolderInfo, type Tab, type ThemeMode } from "../shared/protocol";
 import { initialView, onState, persistView, send } from "./bridge";
 import { Button } from "./components/ui/button";
@@ -10,6 +10,7 @@ import {
 } from "./components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Discover } from "./Discover";
+import { InstallReview } from "./InstallReview";
 import { Installed } from "./Installed";
 import { Saved } from "./Saved";
 import { Recommendations } from "./Recommendations";
@@ -22,6 +23,12 @@ const themeLabels: Record<ThemeMode, string> = {
   vscode: "Match VS Code", light: "Light", dark: "Dark",
 };
 type DiscoverOrigin = { tab: Exclude<Tab, "discover">; control: HTMLElement | null; scroll: number };
+type InstallSession = {
+  skills: SkillSelection[];
+  trigger: HTMLElement | null;
+  onOutcomes?(outcomes: InstallOutcome[]): void;
+  fallbackFocus?(): HTMLElement | null;
+};
 
 export function App() {
   const [view, setView] = useState(initialView);
@@ -30,7 +37,8 @@ export function App() {
   const [trusted, setTrusted] = useState(false);
   const [hostReady, setHostReady] = useState(false);
   const [counts, setCounts] = useState({ workspace: 0, global: 0 });
-  const [installedRoute, setInstalledRoute] = useState<{ scope: Scope["kind"]; updatesOnly: boolean }>();
+  const [installedRoute, setInstalledRoute] = useState<{ scope: Scope["kind"]; updatesOnly: boolean; item?: InstalledSkill }>();
+  const [installation, setInstallation] = useState<InstallSession>();
   const [externalSkill, setExternalSkill] = useState<SkillSelection>();
   const [discoverRequest, setDiscoverRequest] = useState<{ mode: "catalog" | "repository" }>();
   const [origin, setOrigin] = useState<DiscoverOrigin>();
@@ -96,14 +104,32 @@ export function App() {
     selectTab("installed");
   }
 
-  function openInstalled(scope: Scope) {
+  function openInstalled(scope: Scope, item?: InstalledSkill) {
     setOrigin(undefined);
-    setInstalledRoute({ scope: scope.kind, updatesOnly: false });
+    setInstalledRoute({ scope: scope.kind, updatesOnly: false, item });
     setView((previous) => ({ ...previous, tab: "installed", ...(scope.kind === "workspace" ? { folderUri: scope.folderUri } : {}) }));
+    if (!item) requestAnimationFrame(() => document.getElementById("installed-heading")?.focus());
   }
 
   function invalidateInventory() {
     setInventoryEpoch((epoch) => epoch + 1);
+  }
+
+  function launchInstall(skills: SkillSelection[], onOutcomes?: InstallSession["onOutcomes"], fallbackFocus?: InstallSession["fallbackFocus"]) {
+    setInstallation({
+      skills, onOutcomes, fallbackFocus,
+      trigger: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    });
+  }
+
+  function closeInstall() {
+    const { trigger, fallbackFocus } = installation ?? {};
+    setInstallation(undefined);
+    requestAnimationFrame(() => {
+      const target = trigger?.getClientRects().length && !trigger.matches(":disabled") ? trigger
+        : fallbackFocus?.() ?? document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) h2[tabindex="-1"]');
+      target?.focus({ preventScroll: true });
+    });
   }
 
   return (
@@ -167,11 +193,13 @@ export function App() {
             label: `Back to ${origin.tab === "recommendations" ? "recommendations" : tabLabels[origin.tab]}`, onBack: returnToOrigin,
           }} query={view.query} onQuery={(query) => setView((old) => ({ ...old, query }))}
             folders={folders} folder={folder} trusted={trusted} externalSkill={externalSkill} discoverRequest={discoverRequest}
-            onInstalled={invalidateInventory} onViewInstalled={openInstalled} />
+            hostReady={hostReady} inventoryEpoch={inventoryEpoch} onInstall={launchInstall}
+            onManageInstalled={(item) => openInstalled(item.scope, item)} />
         </TabsContent>
         <TabsContent value="installed" keepMounted>
           <Installed active={view.tab === "installed"} hostReady={hostReady} folder={folder} trusted={trusted} navigation={installedRoute}
-            inventoryEpoch={inventoryEpoch} onCounts={setCounts} onCatalog={openSkill} onChange={invalidateInventory} />
+            inventoryEpoch={inventoryEpoch} onCounts={setCounts} onCatalog={openSkill} onChange={invalidateInventory}
+            onInstall={(skill) => launchInstall([skill])} />
         </TabsContent>
         <TabsContent value="saved" keepMounted>
           <Saved active={view.tab === "saved"} folder={folder} folders={folders} trusted={trusted}
@@ -183,6 +211,14 @@ export function App() {
             onDiscover={() => openDiscover("catalog")} />
         </TabsContent>
       </Tabs>
+      {installation && <InstallReview skills={installation.skills} folders={folders} folder={folder} trusted={trusted}
+        onClose={closeInstall} onInstalled={(outcomes) => {
+          installation.onOutcomes?.(outcomes);
+          invalidateInventory();
+        }} onViewInstalled={(scope) => {
+          setInstallation(undefined);
+          openInstalled(scope);
+        }} />}
     </main>
   );
 }

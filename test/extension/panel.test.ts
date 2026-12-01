@@ -70,6 +70,7 @@ async function lifecycle() {
       }
       const first = await runAction<InstalledSkill[]>("inventory", { scope: project });
       assert.equal(first[0]?.lockEntry?.commit, fixture.commit);
+      assert.equal(first[0]?.sourceId, selected.ref.sourceId);
       const preview = await runAction<{ kind: string; text?: string }>("readInstalled", { scope: project, name: "cli-fixture", path: "SKILL.md" });
       assert.equal(preview.kind, "text");
       assert.match(preview.text!, /Revision 1/);

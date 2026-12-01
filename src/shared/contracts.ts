@@ -47,6 +47,7 @@ export interface InstalledSkill {
   agents: string[];
   agentIds: string[];
   source: string | null;
+  sourceId?: string;
   sourceUrl: string | null;
   sourceType: string | null;
   renamedFrom: string | null;

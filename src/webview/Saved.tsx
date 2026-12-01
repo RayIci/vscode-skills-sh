@@ -11,10 +11,12 @@ import { BackButton } from "./components/BackButton";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import { DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "./components/ui/empty";
 import { Input } from "./components/ui/input";
 import { EmptyState, messageFor, Notice } from "./feedback";
 import { AgentPicker } from "./InstallReview";
+import { InstallDialog } from "./InstallDialog";
 import type { SkillSelection } from "./skill-types";
 import "./saved.css";
 
@@ -123,9 +125,11 @@ export function Saved({ active, folder, folders, trusted, onCatalog, onInstalled
     restoreControl(pageOrigin.current);
   }
 
-  if (batch) return <BatchInstall key={batch.id ?? batch.title} {...batch} folder={folder} folders={folders ?? (folder ? [folder] : [])}
-    trusted={trusted} backLabel={collection ? "Back to collection" : repository ? "Back to repository" : "Back to Saved"}
-    onBack={() => { setBatch(undefined); restoreControl(batchOrigin.current); }} onInstalled={onInstalled} />;
+  const batchDialog = batch && <BatchInstall key={batch.id ?? batch.title} {...batch} folder={folder} folders={folders ?? (folder ? [folder] : [])}
+    trusted={trusted} onClose={() => {
+      setBatch(undefined);
+      restoreControl(batchOrigin.current);
+    }} onInstalled={onInstalled} />;
 
   const feedback = error && <Notice error title="Saved items need attention" detail={error} />;
 
@@ -154,7 +158,7 @@ export function Saved({ active, folder, folders, trusted, onCatalog, onInstalled
   }
 
   if (collection) {
-    return <section className="section saved-screen" aria-labelledby="saved-heading">
+    return <><section className="section saved-screen" aria-labelledby="saved-heading">
       <BackButton disabled={busy} onClick={backToSaved}>Back to Saved</BackButton>
       <SavedHeading title={collection.name} description="Saved skills and live repository bookmarks.">
         <Button variant="outline" size="lg" disabled={busy} data-saved-control="edit-collection" onClick={() => openMode("edit")}>Edit collection</Button>
@@ -180,12 +184,12 @@ export function Saved({ active, folder, folders, trusted, onCatalog, onInstalled
       <div className="saved-footer">
         <Button variant="outline" size="lg" disabled={busy} data-saved-control="delete-collection" onClick={() => openMode("delete")}>Delete collection</Button>
       </div>
-    </section>;
+    </section>{batchDialog}</>;
   }
 
-  if (repository) return <SavedRepository repository={repository} busy={busy} feedback={feedback} onBack={backToSaved}
+  if (repository) return <><SavedRepository repository={repository} busy={busy} feedback={feedback} onBack={backToSaved}
     onRemove={() => void save({ type: "repository.remove", repository })} onCatalog={onCatalog}
-    onInstall={() => launchBatch({ title: repository.sourceId, entries: [{ kind: "repository", repository }] })} />;
+    onInstall={() => launchBatch({ title: repository.sourceId, entries: [{ kind: "repository", repository }] })} />{batchDialog}</>;
 
   return <section className="section saved-screen" aria-labelledby="saved-heading">
     <SavedHeading title="Saved" focus={restoreHeading} description={empty ? undefined : "Return to favorite skills, saved repositories, and collections."}>
@@ -249,8 +253,8 @@ export function Saved({ active, folder, folders, trusted, onCatalog, onInstalled
   </section>;
 }
 
-function SavedHeading({ title, description, focus = true, children }: {
-  title: string; description?: string; focus?: boolean; children?: ReactNode;
+function SavedHeading({ title, description, focus = true, dialog, children }: {
+  title: string; description?: string; focus?: boolean; dialog?: boolean; children?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -258,7 +262,10 @@ function SavedHeading({ title, description, focus = true, children }: {
   }, [focus, title]);
 
   return <div className="saved-heading">
-    <div><h2 id="saved-heading" ref={heading} tabIndex={-1}>{title}</h2>{description && <p className="quiet">{description}</p>}</div>
+    <div>{dialog ? <DialogTitle ref={heading} tabIndex={-1}>{title}</DialogTitle>
+      : <h2 id="saved-heading" ref={heading} tabIndex={-1}>{title}</h2>}
+    {description && (dialog ? <DialogDescription className="quiet">{description}</DialogDescription>
+      : <p className="quiet">{description}</p>)}</div>
     {children && <div className="controls">{children}</div>}
   </div>;
 }
@@ -384,12 +391,11 @@ function scopeLabel(scope: Scope, folders: FolderInfo[]) {
   return `Workspace · ${folders.find(({ uri }) => uri === scope.folderUri)?.name ?? "Unavailable"}`;
 }
 
-function BatchInstall({ id, entries, title, folder, folders, trusted, backLabel, onBack, onInstalled }: BatchSource & {
+function BatchInstall({ id, entries, title, folder, folders, trusted, onClose, onInstalled }: BatchSource & {
   folder?: FolderInfo;
   folders: FolderInfo[];
   trusted: boolean;
-  backLabel: string;
-  onBack(): void;
+  onClose(): void;
   onInstalled(): void;
 }) {
   const defaultFolder = folder ?? folders[0];
@@ -526,9 +532,9 @@ function BatchInstall({ id, entries, title, folder, folders, trusted, backLabel,
   const unavailable = !canMutate && <Notice title="Workspace is unavailable or restricted" detail={result
     ? "Open and trust the original workspace to retry this installation."
     : "Choose Global or trust the selected folder."} />;
-  if (result && retry) return <section className="section saved-screen" aria-labelledby="saved-heading">
+  if (result && retry) return <InstallDialog busy={busy} size="wide" onClose={onClose}><section className="section saved-screen">
     <BackButton disabled={busy} onClick={backToResult}>Back to result</BackButton>
-    <SavedHeading title="Retry failed skill" description={`${scopeLabel(retry.review.scope, folders)} · ${retry.review.targets.map((agent) => agent.displayName).join(", ")}`} />
+    <SavedHeading dialog title="Retry failed skill" description={`${scopeLabel(retry.review.scope, folders)} · ${retry.review.targets.map((agent) => agent.displayName).join(", ")}`} />
     <div className="saved-form saved-confirmation">
       {feedback}
       {unavailable}
@@ -548,16 +554,15 @@ function BatchInstall({ id, entries, title, folder, folders, trusted, backLabel,
           onClick={retryInstall}>{busy ? "Retrying…" : "Retry install"}</Button>
       </div>
     </div>
-  </section>;
+  </section></InstallDialog>;
 
   if (result) {
     const failed = result.failed.length;
     const resultTitle = failed ? "Some skills could not be installed" : result.succeeded.length ? "Collection installed" : "Skills already installed";
     const summary = [`${result.succeeded.length} installed`, result.skipped.length ? `${result.skipped.length} skipped` : "", failed ? `${failed} failed` : ""].filter(Boolean).join(" · ");
     const targets = review?.targets.map((agent) => agent.displayName).join(", ") || result.agentIds.join(", ");
-    return <section className="section saved-screen" aria-labelledby="saved-heading">
-      <BackButton disabled={busy} onClick={onBack}>{backLabel}</BackButton>
-      <SavedHeading title={resultTitle}
+    return <InstallDialog busy={busy} size="wide" onClose={onClose}><section className="section saved-screen">
+      <SavedHeading dialog title={resultTitle}
         description={`${scopeLabel(result.scope, folders)}${targets ? ` · ${targets}` : ""}`} />
       {feedback}
       {unavailable}
@@ -580,8 +585,9 @@ function BatchInstall({ id, entries, title, folder, folders, trusted, backLabel,
       <div className="saved-footer">
         {failed === 1 && <Button size="lg" disabled={busy || !canMutate}
           data-retry-item={result.failed[0]!.id} onClick={() => reviewRetry(result.failed[0]!.id)}>Retry failed skill</Button>}
+        <Button size="lg" disabled={busy} onClick={onClose}>Done</Button>
       </div>
-    </section>;
+    </section></InstallDialog>;
   }
 
   const itemIds = selected ?? [];
@@ -590,9 +596,9 @@ function BatchInstall({ id, entries, title, folder, folders, trusted, backLabel,
   const sourcePending = preview?.collisions.some((group) => !skippedSources.includes(group.name)
     && !group.itemIds.some((itemId) => itemIds.includes(itemId)));
   const workspaceDestination = folders.find(({ uri }) => uri === workspace) ?? defaultFolder;
-  return <section className="section saved-screen" aria-labelledby="saved-heading">
-    <BackButton disabled={busy} onClick={review ? backToSelection : onBack}>{review ? "Back to selection" : backLabel}</BackButton>
-    <SavedHeading title={id ? "Install collection" : `Install ${title}`}
+  return <InstallDialog busy={busy} size="wide" onClose={onClose}><section className="section saved-screen">
+    {review && <BackButton disabled={busy} onClick={backToSelection}>Back to selection</BackButton>}
+    <SavedHeading dialog title={id ? "Install collection" : `Install ${title}`}
       description="Review the resolved skills and choose where to install them." />
     {feedback}
     <div className="saved-preview">
@@ -662,15 +668,14 @@ function BatchInstall({ id, entries, title, folder, folders, trusted, backLabel,
         {preview && <p className="quiet">
           {itemIds.length} {itemIds.length === 1 ? "skill selected" : "skills selected"} for {title}.
         </p>}
-        <div className="controls saved-summary-actions">
-          {review ? <>
-            <Button aria-busy={busy} disabled={busy || !canMutate} onClick={install}>
-              {busy ? "Installing…" : `Install ${review.skills.length} ${review.skills.length === 1 ? "skill" : "skills"}`}
-            </Button>
-          </> : <Button ref={reviewTrigger} aria-busy={busy} disabled={busy || !preview || !itemIds.length || !agents.length || !canMutate || sourcePending || conflicts.length > 0 && !accepted}
-            onClick={showReview}>{busy ? "Reviewing…" : "Review selection"}</Button>}
-        </div>
       </article>
     </div>
-  </section>;
+    <footer className="install-actions">
+      <Button className="install-cancel" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+      {review ? <Button aria-busy={busy} disabled={busy || !canMutate} onClick={install}>
+        {busy ? "Installing…" : `Install ${review.skills.length} ${review.skills.length === 1 ? "skill" : "skills"}`}
+      </Button> : <Button ref={reviewTrigger} aria-busy={busy} disabled={busy || !preview || !itemIds.length || !agents.length || !canMutate || sourcePending || conflicts.length > 0 && !accepted}
+        onClick={showReview}>{busy ? "Reviewing…" : "Review selection"}</Button>}
+    </footer>
+  </section></InstallDialog>;
 }

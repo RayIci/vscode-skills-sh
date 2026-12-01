@@ -133,6 +133,17 @@ test("surfaces files installed without a tracking entry", async () => {
   expect(await operations.getInventory(workspace)).toMatchObject([{ status: "untracked" }]);
 });
 
+test("requires replacement review for another skill path in the same repository", async () => {
+  const { operations, put, calls } = await fixture();
+  const installed = await put(workspace, ["codex"]);
+  installed.lockEntry = { ...installed.lockEntry!, skillPath: "skills/first/SKILL.md" };
+  const selected = { ...skill, path: "skills/second" };
+  const review = await operations.reviewInstall({ scope: workspace, skills: [selected], agentIds: ["codex"] });
+  expect(review.conflicts).toMatchObject([{ skill: selected, reason: "different-source" }]);
+  await expect(operations.confirmInstall(review.id)).rejects.toThrow("Review and confirm replacement");
+  expect(calls).toHaveLength(0);
+});
+
 test("preserves a reported tracking failure even when an older lock entry is present", async () => {
   const { operations, reportTrackingFailure } = await fixture();
   reportTrackingFailure();

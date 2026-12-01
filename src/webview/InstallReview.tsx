@@ -10,30 +10,27 @@ import { request } from "./bridge";
 import { BackButton } from "./components/BackButton";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
 import { Button } from "./components/ui/button";
+import { DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Input } from "./components/ui/input";
 import { messageFor, Notice } from "./feedback";
+import { InstallDialog } from "./InstallDialog";
 import type { SkillSelection } from "./skill-types";
-import "./install-review.css";
 
 interface Props {
-  skill: SkillSelection;
+  skills: SkillSelection[];
   folders: FolderInfo[];
   folder?: FolderInfo;
   trusted: boolean;
-  backLabel?: string;
-  onBack(): void;
-  onInstalled(): void;
+  onClose(): void;
+  onInstalled(outcomes: InstallOutcome[]): void;
   onViewInstalled?(scope: Scope): void;
 }
 
-export function InstallReview(props: Props) {
-  const { ref, destinationHint } = props.skill;
-  return <InstallForm key={JSON.stringify([ref, destinationHint])} {...props} />;
-}
-
-function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to skill", onBack, onInstalled, onViewInstalled }: Props) {
+export function InstallReview({ skills, folders, folder, trusted, onClose, onInstalled, onViewInstalled }: Props) {
+  const [selectedSkills, setSelectedSkills] = useState(skills);
+  const skill = selectedSkills.length === 1 ? selectedSkills[0] : undefined;
   const [destination, setDestination] = useState<Scope["kind"]>(
-    skill.destinationHint === "global" || !folders.length ? "global" : "workspace",
+    skill?.destinationHint === "global" || !folders.length ? "global" : "workspace",
   );
   const [folderUri, setFolderUri] = useState(folder?.uri ?? folders[0]?.uri ?? "");
   const [agents, setAgents] = useState<string[]>([]);
@@ -58,8 +55,8 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
   const canConfirm = canInstall && selectedTargets.length > 0 && selectedTargets.length === agents.length;
   const hasConflict = !!review?.conflicts.length;
   const busy = !!pending;
-  const title = skill.title ?? skill.ref.name;
-  const existing = skill.existingInstallation;
+  const title = skill ? skill.title ?? skill.ref.name : `${selectedSkills.length} skills`;
+  const existing = skill?.existingInstallation;
   const acrossScopes = existing && existing.scope.kind !== destination;
   const destinationLabel = destination === "global" ? "Global" : folderLabel(target, folders);
   const headingText = acrossScopes
@@ -74,6 +71,8 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
     setError("");
     return () => action.current?.abort();
   }, [destination, agentFolder, canInstall]);
+
+  useEffect(() => () => action.current?.abort(), []);
 
   useEffect(() => {
     if (!command && !outcomes && focusCopy.current) {
@@ -106,7 +105,7 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
     setPending(kind === "copy" ? "copy" : review ? "install" : "review");
     try {
       const next = review ?? await request<ReviewedInstall>("reviewInstall", {
-        scope, skills: [skill.ref], agentIds: agents, acceptReplacements: false,
+        scope, skills: selectedSkills.map(({ ref }) => ref), agentIds: agents, acceptReplacements: false,
       }, controller.signal);
       if (controller.signal.aborted) return;
       if (next.conflicts.length && !acceptReplacement) {
@@ -124,7 +123,7 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
         setAcceptReplacement(false);
         const result = await request<InstallOutcome[]>("install", { id: next.id, acceptReplacements: acceptReplacement });
         setOutcomes(result);
-        onInstalled();
+        onInstalled(result);
       }
     } catch (failure) {
       if (!controller.signal.aborted) setError(messageFor(failure));
@@ -134,42 +133,44 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
     }
   }
 
-  if (command) return <section className="section install-review install-command" aria-labelledby="install-command-heading">
+  if (command) return <InstallDialog busy={busy} onClose={onClose}><section className="section install-review install-command">
     <BackButton onClick={() => {
       focusCopy.current = true;
       setCommand(undefined);
     }}>Back to install</BackButton>
     <header>
-      <h2 id="install-command-heading" ref={heading} tabIndex={-1}>Install command</h2>
-      <p className="quiet">{[title, command.folderName ? `Workspace · ${command.folderName}` : "Global", ...command.agents].join(" · ")}</p>
+      <DialogTitle ref={heading} tabIndex={-1}>Install command</DialogTitle>
+      <DialogDescription className="quiet">{[title, command.folderName ? `Workspace · ${command.folderName}` : "Global", ...command.agents].join(" · ")}</DialogDescription>
     </header>
     <Notice title="Command copied" detail={command.folderName ? `Run from the ${command.folderName} folder.` : "Run in a terminal on this machine."} />
     <pre aria-label="Install command" className="skill-document"><code>{command.text}</code></pre>
-  </section>;
+  </section></InstallDialog>;
 
   if (outcomes) {
     const successful = outcomes.find((item) => item.status === "installed" || item.status === "skipped");
-    const failed = outcomes.some((item) => item.status === "failed" || item.status === "tracking-failed");
-    return <section className="section install-review" aria-labelledby="install-result-heading">
-      <BackButton onClick={failed ? () => setOutcomes(undefined) : onBack}>{failed ? "Back to install" : backLabel}</BackButton>
-      <div className="section-header">
-        <div><h2 id="install-result-heading" ref={heading} tabIndex={-1}>{successful && !failed ? "Installed" : `Install result · ${title}`}</h2>
-          <p className="quiet">{destination === "global" ? "Global · this machine" : `Workspace · ${destinationLabel}`}</p></div>
-        <div className="controls">
-          {successful && onViewInstalled && <Button onClick={() => onViewInstalled(successful.scope)}>View Installed</Button>}
-        </div>
-      </div>
+    const failedNames = new Set(outcomes.filter((item) => item.status === "failed" || item.status === "tracking-failed").map(({ name }) => name));
+    return <InstallDialog busy={busy} size="compact" onClose={onClose}><section className="section install-review">
+      <header>
+        <DialogTitle ref={heading} tabIndex={-1}>{successful && !failedNames.size ? "Installed" : "Install results"}</DialogTitle>
+        <DialogDescription className="quiet">{destination === "global" ? "Global · this machine" : `Workspace · ${destinationLabel}`}</DialogDescription>
+      </header>
       <OutcomeList outcomes={outcomes} />
-    </section>;
+      <footer className="install-actions">
+        {!!failedNames.size && <Button variant="outline" onClick={() => {
+          setSelectedSkills(selectedSkills.filter(({ ref }) => failedNames.has(ref.name)));
+          setOutcomes(undefined);
+        }}>Retry failed</Button>}
+        {!failedNames.size && successful && onViewInstalled && <Button variant="outline" onClick={() => onViewInstalled(successful.scope)}>View Installed</Button>}
+        <Button onClick={onClose}>Done</Button>
+      </footer>
+    </section></InstallDialog>;
   }
 
-  return <section className="section install-review route-enter" aria-labelledby="install-heading">
-    <BackButton disabled={busy} onClick={hasConflict ? () => { setReview(undefined); setAcceptReplacement(false); } : onBack}>
-      {hasConflict ? "Back to install" : backLabel}
-    </BackButton>
+  return <InstallDialog busy={busy} onClose={onClose}><section className="section install-review">
     <header>
-      <h2 id="install-heading" ref={heading} tabIndex={-1}>{headingText}</h2>
-      <p className="quiet">{acrossScopes ? "Select the agents for the new installation." : "Choose a destination and the agents that will use this skill."}</p>
+      <DialogTitle ref={heading} tabIndex={-1}>{headingText}</DialogTitle>
+      <DialogDescription className="quiet">{acrossScopes ? "Select the agents for the new installation."
+        : `Choose a destination and the agents that will use ${skill ? "this skill" : "these skills"}.`}</DialogDescription>
     </header>
     <div className="install-layout">
       <div className="install-fields">
@@ -201,7 +202,11 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
       </div>
       <article className="install-summary">
         <h3>Install summary</h3>
-        <div className="install-skill"><strong>{title}</strong><p className="quiet">{skill.ref.sourceId}</p></div>
+        <ul className="install-skills" aria-label="Skills to install">
+          {selectedSkills.map(({ title, ref }) => <li className="install-skill" key={ref.name}>
+            <strong>{title ?? ref.name}</strong><small>{ref.sourceId}</small>
+          </li>)}
+        </ul>
         <dl className="summary-list">
           <dt>Destination</dt><dd>{destinationLabel}</dd>
           <dt>Agents</dt><dd>{selectedTargets.map((agent) => agent.displayName).join(", ") || "Select an agent"}</dd>
@@ -209,29 +214,29 @@ function InstallForm({ skill, folders, folder, trusted, backLabel = "Back to ski
           {acrossScopes && <><dt>Existing install</dt><dd>{[existing.scope.kind === "global" ? "Global" : "Workspace", ...existing.agents].join(" · ")}</dd></>}
         </dl>
         <p className="quiet">{acrossScopes ? "This adds a second installation. The skill will be available in both destinations." :
-          "The Skills CLI will install the selected skill and record it in the lockfile."}</p>
+          `The Skills CLI will record the selected ${skill ? "skill" : "skills"} in the lockfile.`}</p>
         {review?.conflicts.map((entry) => <Notice key={entry.skill.name} error
-          title={entry.reason === "modified" ? "The existing skill is locally modified" : "A different source is already installed"}
+          title={entry.reason === "modified" ? `${entry.skill.name} has local changes` : `${entry.skill.name} is installed from a different source`}
           detail={entry.installedSource ?? "The source of the existing installation is unavailable."} />)}
         {hasConflict && <label className="install-replacement">
           <Checkbox.Root className="install-checkbox" disabled={busy} checked={acceptReplacement} onCheckedChange={setAcceptReplacement}>
             <Checkbox.Indicator><Check aria-hidden="true" /></Checkbox.Indicator>
           </Checkbox.Root>
-          Replace the selected installation
+          {review?.conflicts.length === 1 ? "Replace the existing installation" : "Replace the conflicting installations"}
         </label>}
         {error && <Notice error title="Installation needs attention" detail={error} />}
-        <div className="install-actions">
-          <Button variant="ghost" disabled={busy} onClick={onBack}>Cancel</Button>
-          {canConfirm && <Button variant="secondary" ref={copyButton} disabled={busy || hasConflict && !acceptReplacement}
-            onClick={() => void run("copy")}>{pending === "copy" ? "Copying…" : "Copy command"}</Button>}
-          <Button aria-busy={pending === "review" || pending === "install"} disabled={busy || !canConfirm || hasConflict && !acceptReplacement}
-            onClick={() => void run("install")}>
-            {pending === "review" ? "Preparing…" : pending === "install" ? "Installing…" : "Confirm install"}
-          </Button>
-        </div>
       </article>
     </div>
-  </section>;
+    <footer className="install-actions">
+      <Button className="install-cancel" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+      <Button variant="secondary" ref={copyButton} disabled={busy || !canConfirm || hasConflict && !acceptReplacement}
+        onClick={() => void run("copy")}>{pending === "copy" ? "Copying…" : "Copy command"}</Button>
+      <Button aria-busy={pending === "review" || pending === "install"} disabled={busy || !canConfirm || hasConflict && !acceptReplacement}
+        onClick={() => void run("install")}>
+        {pending === "review" ? "Preparing…" : pending === "install" ? "Installing…" : "Confirm install"}
+      </Button>
+    </footer>
+  </section></InstallDialog>;
 }
 
 function folderLabel(folder: FolderInfo | undefined, folders: FolderInfo[]) {

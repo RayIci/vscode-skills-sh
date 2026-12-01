@@ -5,7 +5,8 @@ import { join, resolve } from "node:path";
 import type {
   AgentInfo, InstalledSkill, InstallOutcome, Scope, SkillRef, Tracking, UpdateCheck,
 } from "../shared/contracts";
-import { findLockEntry, sanitizeInstallName, type SkillsCli } from "./cli/skills";
+import { matchesSkillPath, sanitizeInstallName } from "../shared/skill-identity";
+import { findLockEntry, type SkillsCli } from "./cli/skills";
 import type { CommandResult } from "./cli/runner";
 import { canonicalPath, withMutationLock } from "./mutation-lock";
 
@@ -280,7 +281,8 @@ export class Operations {
     const installedId = resolveIdentity(installedSource);
     const requestedId = resolveIdentity(skill.source);
     return !!installedId && (installedId === skill.sourceId || installedId === requestedId)
-      && (row.lockEntry?.ref ?? null) === (skill.ref ?? null) && (!row.renamedFrom || row.renamedFrom === skill.name);
+      && (row.lockEntry?.ref ?? null) === (skill.ref ?? null) && (!row.renamedFrom || row.renamedFrom === skill.name)
+      && matchesSkillPath(skill.path, row.lockEntry?.skillPath);
   }
 
   private conflicts(skills: readonly SkillRef[], inventory: InstalledSkill[]): InstallConflict[] {

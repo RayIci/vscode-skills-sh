@@ -5,9 +5,11 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { PublicMetadata } from "../host/catalog";
 import type { PreviewFileContent, SkillPreview } from "../host/preview";
 import type { SavedAction, SavedState } from "../host/saved";
+import type { InstalledSkill } from "../shared/contracts";
 import { request } from "./bridge";
 import { BackButton } from "./components/BackButton";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { countLabel, GitHubStarCount, messageFor, Notice } from "./feedback";
@@ -20,12 +22,12 @@ export type SkillView = "summary" | "files" | "audit" | "collection";
 interface Props {
   active: boolean;
   skill: SkillSelection;
+  installed?: InstalledSkill;
   stars?: number | null;
   view: SkillView;
   savedState?: SavedState;
   savedError: string;
   openButton: RefObject<HTMLButtonElement | null>;
-  installButton: RefObject<HTMLButtonElement | null>;
   onOpen(): void;
   onSaved(state: SavedState): void;
   onRetrySaved(): void;
@@ -35,11 +37,12 @@ interface Props {
   onInstall(): void;
 }
 
-export function SkillReview({ active, skill, stars, view, savedState, savedError, openButton, installButton, onOpen,
+export function SkillReview({ active, skill, installed, stars, view, savedState, savedError, openButton, onOpen,
   onSaved, onRetrySaved, onView, onBack, backLabel, onInstall }: Props) {
   const [metadata, setMetadata] = useState<PublicMetadata>();
   const [directStars, setDirectStars] = useState<number | null>();
   const [preview, setPreview] = useState<SkillPreview>();
+  const [localSummary, setLocalSummary] = useState<{ item: InstalledSkill; text: string | null }>();
   const [previewError, setPreviewError] = useState("");
   const [fileError, setFileError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -89,7 +92,20 @@ export function SkillReview({ active, skill, stars, view, savedState, savedError
     if (view !== "summary") heading.current?.focus();
   }, [view]);
 
-  const needsFiles = !skill.summary || view === "files";
+  const installedSummary = view === "summary" ? installed : undefined;
+  useEffect(() => {
+    if (!active || !installedSummary) return;
+    const controller = new AbortController();
+    void request<{ summary?: string | null }>("readInstalled", {
+      scope: installedSummary.scope, name: installedSummary.name, path: "SKILL.md",
+    }, controller.signal).then(
+      ({ summary }) => { if (!controller.signal.aborted) setLocalSummary({ item: installedSummary, text: summary ?? null }); },
+      () => { if (!controller.signal.aborted) setLocalSummary({ item: installedSummary, text: null }); },
+    );
+    return () => controller.abort();
+  }, [active, installedSummary]);
+
+  const needsFiles = !installedSummary && (!skill.summary || view === "files");
   useEffect(() => {
     if (!needsFiles || preview) {
       setLoading(false);
@@ -167,8 +183,10 @@ export function SkillReview({ active, skill, stars, view, savedState, savedError
   }
 
   const title = skill.title ?? skill.ref.name;
-  const summary = preview?.summary ?? skill.summary;
-  const summaryContent = summary ? <p>{summary}</p> : loading
+  const summary = installedSummary ? localSummary?.item === installedSummary && localSummary.text
+    : preview?.summary ?? skill.summary;
+  const summaryLoading = installedSummary ? localSummary?.item !== installedSummary : loading;
+  const summaryContent = summary ? <p>{summary}</p> : summaryLoading
     ? <LoadingPlaceholder label="Loading the skill summary" kind="document" rows={2} />
     : <p>Summary unavailable. Review SKILL.md for skill instructions.</p>;
   const repositoryUrl = skill.repositoryUrl ?? (/^https?:\/\//u.test(skill.ref.source)
@@ -197,7 +215,7 @@ export function SkillReview({ active, skill, stars, view, savedState, savedError
   if (view === "summary") {
     return <article className="detail discover-summary" aria-label={`About ${title}`}>
       <div className="skill-heading">
-        <h3>{title}</h3>
+        <div className="controls"><h3>{title}</h3>{installedSummary && <Badge variant="secondary">Installed</Badge>}</div>
         <p className="quiet">{skill.ref.sourceId}</p>
       </div>
       <div className="skill-summary-text">
@@ -254,7 +272,7 @@ export function SkillReview({ active, skill, stars, view, savedState, savedError
         onView("collection");
       }}><Plus data-icon="inline-start" />Add to collection</Button>
     </>}
-    primary={<Button ref={installButton} size="lg" onClick={onInstall}>Install skill</Button>}
+    primary={<Button size="lg" onClick={onInstall}>Install skill</Button>}
     feedback={<>
       {savedError && <div className="controls">
         <Notice error title="Could not load your saved skills and collections" detail={savedError} />

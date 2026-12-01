@@ -3,6 +3,7 @@ import type {
   AgentInfo, InstalledSkill, InstallOutcome, InstallRequest, LockEntry, RepositoryListing,
   Scope, Tracking, UpdateCheck, UpdateCheckEntry,
 } from "../../shared/contracts";
+import { sanitizeInstallName } from "../../shared/skill-identity";
 import { getTrackingPath, readTrackingFile } from "./locks";
 import {
   cleanDiagnostic, cleanTerminalOutput, isRecord, nonempty, nullableString,
@@ -58,10 +59,6 @@ function parseArray(output: string, label: string) {
 
 function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(nonempty);
-}
-
-export function sanitizeInstallName(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9._]+/g, "-").replace(/^[.\-]+|[.\-]+$/g, "").slice(0, 255) || "unnamed-skill";
 }
 
 export function findLockEntry(entries: Record<string, LockEntry>, name: string) {

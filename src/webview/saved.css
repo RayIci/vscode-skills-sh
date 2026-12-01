@@ -204,10 +204,6 @@ label.saved-choice:has(input:not(:disabled)):hover {
   max-height: 150px;
 }
 
-.saved-summary-actions {
-  justify-content: end;
-}
-
 .saved-empty[data-slot="empty"] {
   flex: initial;
   align-items: flex-start;
@@ -238,10 +234,6 @@ label.saved-choice:has(input:not(:disabled)):hover {
   .saved-overview,
   .saved-preview {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .saved-summary-actions {
-    justify-content: start;
   }
 }
 
