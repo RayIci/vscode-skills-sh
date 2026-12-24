@@ -2,10 +2,11 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { Check } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AgentTarget, InstallReview as ReviewedInstall } from "../host/operations";
 import type { InstallOutcome, Scope } from "../shared/contracts";
 import type { FolderInfo } from "../shared/protocol";
+import type { RepositoryRecommendation } from "../shared/recommendations";
 import { request } from "./bridge";
 import { BackButton } from "./components/BackButton";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder";
@@ -14,10 +15,12 @@ import { DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Input } from "./components/ui/input";
 import { messageFor, Notice } from "./feedback";
 import { InstallDialog } from "./InstallDialog";
+import { RepositoryPicker } from "./RepositoryPicker";
 import type { SkillSelection } from "./skill-types";
 
 interface Props {
   skills: SkillSelection[];
+  repository?: RepositoryRecommendation;
   folders: FolderInfo[];
   folder?: FolderInfo;
   trusted: boolean;
@@ -26,8 +29,14 @@ interface Props {
   onViewInstalled?(scope: Scope): void;
 }
 
-export function InstallReview({ skills, folders, folder, trusted, onClose, onInstalled, onViewInstalled }: Props) {
+export function InstallReview({ skills, repository, folders, folder, trusted, onClose, onInstalled, onViewInstalled }: Props) {
   const [selectedSkills, setSelectedSkills] = useState(skills);
+  const [choosing, setChoosing] = useState(!!repository);
+  const [repositorySkills, setRepositorySkills] = useState<SkillSelection[]>();
+  const onListed = useCallback((listed: SkillSelection[]) => {
+    setRepositorySkills(listed);
+    setSelectedSkills(listed);
+  }, []);
   const skill = selectedSkills.length === 1 ? selectedSkills[0] : undefined;
   const [destination, setDestination] = useState<Scope["kind"]>(
     skill?.destinationHint === "global" || !folders.length ? "global" : "workspace",
@@ -49,7 +58,7 @@ export function InstallReview({ skills, folders, folder, trusted, onClose, onIns
   const target = destination === "workspace" ? workspace : undefined;
   const canInstall = destination === "global" || !!target && trusted;
   const agentFolder = target?.uri;
-  const { targets, targetError, retry } = useAgentTargets(destination === "global" || !!target, agentFolder);
+  const { targets, targetError, retry } = useAgentTargets(!choosing && (destination === "global" || !!target), agentFolder);
   const scope: Scope = destination === "global" ? { kind: "global" } : { kind: "workspace", folderUri };
   const selectedTargets = targets?.filter((agent) => agent.path !== null && agents.includes(agent.id)) ?? [];
   const canConfirm = canInstall && selectedTargets.length > 0 && selectedTargets.length === agents.length;
@@ -75,13 +84,14 @@ export function InstallReview({ skills, folders, folder, trusted, onClose, onIns
   useEffect(() => () => action.current?.abort(), []);
 
   useEffect(() => {
+    if (choosing) return;
     if (!command && !outcomes && focusCopy.current) {
       focusCopy.current = false;
       copyButton.current?.focus();
     } else {
       heading.current?.focus();
     }
-  }, [command, outcomes]);
+  }, [choosing, command, outcomes]);
 
   function changeDestination(value: Scope["kind"][]) {
     const next = value[0];
@@ -133,6 +143,11 @@ export function InstallReview({ skills, folders, folder, trusted, onClose, onIns
     }
   }
 
+  if (choosing && repository) return <InstallDialog busy={false} size="compact" onClose={onClose}>
+    <RepositoryPicker source={repository.repository} skills={repositorySkills} selection={selectedSkills}
+      onListed={onListed} onSelection={setSelectedSkills} onContinue={() => setChoosing(false)} onClose={onClose} />
+  </InstallDialog>;
+
   if (command) return <InstallDialog busy={busy} onClose={onClose}><section className="section install-review install-command">
     <BackButton onClick={() => {
       focusCopy.current = true;
@@ -167,6 +182,12 @@ export function InstallReview({ skills, folders, folder, trusted, onClose, onIns
   }
 
   return <InstallDialog busy={busy} onClose={onClose}><section className="section install-review">
+    {repository && <BackButton disabled={busy} onClick={() => {
+      setReview(undefined);
+      setAcceptReplacement(false);
+      setError("");
+      setChoosing(true);
+    }}>Back to skill selection</BackButton>}
     <header>
       <DialogTitle ref={heading} tabIndex={-1}>{headingText}</DialogTitle>
       <DialogDescription className="quiet">{acrossScopes ? "Select the agents for the new installation."

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import catalogSeed from "../../catalog/v1.json";
 import manifest from "../../package.json";
 import { createPanelActions } from "../../src/host/actions";
 import { registerPreviewDocuments } from "../../src/host/preview-documents";
 import type { InstallReview, MutationOutcome, RemoveReview, UpdateReview } from "../../src/host/operations";
 import type { RequestName } from "../../src/shared/protocol";
 import type { InstallOutcome, InstalledSkill, Scope, SkillRef, UpdateCheck } from "../../src/shared/contracts";
+import { parseRecommendationCatalog, type RecommendationsData } from "../../src/shared/recommendations";
 import { createSkillRepositoryFixture } from "../fixtures/skills-1.9.1/repository";
 
 export async function run() {
@@ -60,6 +62,8 @@ async function lifecycle() {
     const global: Scope = { kind: "global" };
 
     try {
+      const catalog = await runAction<RecommendationsData>("recommendations", undefined);
+      assert.deepEqual(catalog.sections, parseRecommendationCatalog(catalogSeed), "The packaged extension should expose the offline catalog");
       const repository = await runAction<{ skills: { ref: SkillRef }[] }>("repository", { source: fixture.source });
       const selected = repository.skills.find(({ ref }) => ref.name === "cli-fixture");
       assert.ok(selected, "The compatible fixture repository should enumerate its skill");

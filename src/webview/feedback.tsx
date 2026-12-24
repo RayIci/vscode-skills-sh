@@ -28,7 +28,7 @@ export function GitHubStars({ label = "GitHub stars" }: { label?: string }) {
 }
 
 export function GitHubStarCount({ value }: { value: number | null | undefined }) {
-  if (value === undefined) return <span className="metric github-stars">
+  if (value === undefined) return <span className="metric github-stars relative">
     <Star size={14} aria-hidden="true" /><Skeleton inline className="metric-skeleton" aria-hidden="true" />
     <span className="sr-only">Loading GitHub stars</span>
   </span>;

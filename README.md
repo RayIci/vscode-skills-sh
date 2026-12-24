@@ -18,6 +18,13 @@ Discover, inspect, and manage agent skills in a VS Code editor tab. Search [Skil
 - **Inspect before installing.** See the skill summary, Skills.sh install counts, and GitHub repository stars where available. Browse the source tree beside the file preview or open a file in the VS Code editor.
 - **Manage both scopes.** Use **Installed** to review local files, check for updates, and remove a selected installation. A skill can have both a workspace and a global copy. The extension uses the standard Skills CLI lockfiles in each scope.
 - **Save skills for later.** Favorite an individual skill, bookmark a repository, or organize entries into named collections. Review the skills, destination, and agents before installing a collection together.
+- **Install from Recommendations.** Open a curated repository, leave all skills selected or deselect the ones you want to skip, then choose the installation destination and agents. The catalog can update between extension releases.
+
+### Sync Saved across computers
+
+On each computer, sign in to the same VS Code Settings Sync account and enable **Extensions** in **Settings Sync: Configure**. Use the same VS Code profile and extension version on both computers. Favorites, repository bookmarks, and named collections sync through VS Code. Return to Saved after sync completes to see the latest collections. Install skills separately on each computer.
+
+VS Code syncs Saved as one value. Let sync finish before editing Saved on your other computer so those edits start from the latest state. [VS Code Settings Sync](https://code.visualstudio.com/docs/configure/settings-sync)
 
 ![Skill inspector with the file tree, SKILL.md preview, security audit panel, and install action](docs/images/inspect.png)
 

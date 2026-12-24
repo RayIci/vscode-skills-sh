@@ -65,8 +65,11 @@ try {
     let failAnimate = true;
     const metadataAttempts = new Map<string, number>();
     let searchFailed = false;
+    let featuredListingFailed = false;
+    const recommendationRefresh = { hold: false, complete: undefined as (() => void) | undefined };
     Object.assign(window, {
-      traffic, completedReads, inventoryFixture, transitions,
+      traffic, completedReads, inventoryFixture, transitions, recommendationRefresh,
+      receiveSyncedCollection: () => { collections = [...collections, { id: "synced", name: "Personal from sync", entries: [] }]; },
       acquireVsCodeApi: () => ({
         getState: () => state,
         setState: (data: unknown) => { state = data; sessionStorage.setItem("view", JSON.stringify(data)); },
@@ -89,10 +92,12 @@ try {
                 const name = String(message.payload.query).slice("batch-".length);
                 return result({ status: "ok", skills: exampleRows.filter((item) => item.name === name) });
               }
+              const manyRepositories = message.payload?.query === "many-skills-fixture";
               const extraCount = message.payload?.query === "interface" ? 6
-                : message.payload?.query === "many-skills-fixture" ? 30 : 0;
+                : manyRepositories ? 30 : 0;
               const extra = Array.from({ length: extraCount }, (_, index) => ({
                 ...entry, id: entry.id + index, name: `fixture-skill-${index}`, skillName: `fixture-skill-${index}`,
+                source: manyRepositories ? `fixture/repository-${index}` : entry.source,
               }));
               const value = { status: "ok", skills: [entry, ...exampleRows, ...extra] };
               if (["design", "pending-catalog-fixture"].includes(String(message.payload?.query))) {
@@ -101,6 +106,20 @@ try {
               return result(value);
             }
             case "repository": {
+              const source = message.payload?.source;
+              const featured = typeof source === "string" ? source.replace(/^https:\/\/github\.com\//, "") : undefined;
+              if (featured === "fixture/featured" && !featuredListingFailed) {
+                featuredListingFailed = true;
+                return send({ type: "result", id: message.id, ok: false, error: "Fixture repository unavailable." });
+              }
+              if (featured === "fixture/featured" || featured === "fixture/empty" || featured === "fixture/large"
+                || featured === "fixture/conflicts") {
+                const names = featured === "fixture/featured" ? ["alpha", "beta"]
+                  : featured === "fixture/conflicts" ? ["Widget", "widget", "dash-name", "dash name"]
+                  : featured === "fixture/large" ? Array.from({ length: 51 }, (_, index) => `extra-${index + 1}`) : [];
+                const repository = { source: `https://github.com/${featured}.git`, sourceId: featured };
+                return result({ repository, skills: names.map((name) => ({ ref: { ...repository, name } })) });
+              }
               const many = message.payload?.source === "fixture/many-skills";
               return setTimeout(() => result({
                 repository: { sourceId: entry.source, source: skill.source }, repositoryUrl: "https://github.com/pbakaus/impeccable",
@@ -206,11 +225,27 @@ try {
                   : collection);
               }
               if (message.payload?.type === "collection.rename") {
-                collections = [{ id: "collection-1", name: String(message.payload.name), entries: message.payload.entries as unknown[] }];
+                collections = collections.map((collection) => collection.id === message.payload?.id
+                  ? { ...collection, name: String(message.payload.name), entries: message.payload.entries as unknown[] } : collection);
               }
               return result({ version: 1, favorites, repositories: [], collections });
             }
-            case "recommendations": return setTimeout(() => result(entries), 145);
+            case "recommendations": {
+              const section = {
+                id: "featured", kind: "repositories", title: "Skill repositories",
+                entries: [["featured", "Featured repository"], ["empty", "Empty repository"],
+                  ["large", "Large repository"], ["conflicts", "Conflicting repository"]]
+                  .map(([id, title]) => ({ id, kind: "repository", title, repository: `fixture/${id}`, description: "Test repository." })),
+              };
+              if (message.payload?.refresh && recommendationRefresh.hold) {
+                recommendationRefresh.complete = () => result({
+                  bundled: entries,
+                  sections: [{ ...section, entries: section.entries.filter(({ id }) => id !== "featured") }],
+                });
+                return;
+              }
+              return setTimeout(() => result({ bundled: entries, sections: [section] }), 145);
+            }
             default: return result(true);
           }
         },
@@ -560,6 +595,16 @@ try {
   await page.keyboard.press("Escape");
   await expect(installCollection).toBeFocused();
 
+  await page.getByRole("button", { name: "Back to Saved", exact: true }).click();
+  const collections = page.getByRole("list", { name: "Collections" });
+  await expect(collections.getByRole("button", { name: /My work/ })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { receiveSyncedCollection(): void }).receiveSyncedCollection();
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(collections.getByRole("button", { name: /Personal from sync/ })).toBeVisible();
+  await expect(collections.getByRole("button", { name: /My work/ })).toBeVisible();
+
   await page.getByRole("tab", { name: "Recommendations" }).click();
   await page.getByRole("button", { name: "Planning", exact: true }).click();
   await expect(page.getByText("OpenSpec", { exact: true })).toBeVisible();
@@ -571,6 +616,86 @@ try {
     .some(({ name, payload }) => name === "openExternal" && payload?.url === "https://openspec.dev/docs/installation"))).toBe(true);
   await page.getByRole("button", { name: "Back to Planning", exact: true }).click();
   await expect(page.getByRole("button", { name: /OpenSpec.*Planning/ })).toBeFocused();
+
+  const featuredInstall = page.getByRole("button", { name: "Install Featured repository", exact: true });
+  await featuredInstall.click();
+  const repositoryPicker = page.getByRole("dialog", { name: "Install from fixture/featured", exact: true });
+  await expect(repositoryPicker.getByRole("alert")).toContainText("Fixture repository unavailable.");
+  expect(await page.evaluate(() => (window as unknown as { traffic: Array<{ name?: string; payload?: { source: string } }> }).traffic
+    .some(({ name, payload }) => name === "repository" && payload?.source === "https://github.com/fixture/featured"))).toBe(true);
+  await repositoryPicker.getByRole("button", { name: "Retry" }).click();
+  const alpha = repositoryPicker.getByRole("checkbox", { name: "alpha", exact: true });
+  const beta = repositoryPicker.getByRole("checkbox", { name: "beta", exact: true });
+  await expect(alpha).toBeChecked();
+  await expect(beta).toBeChecked();
+  await beta.uncheck();
+  await repositoryPicker.getByRole("button", { name: "Continue" }).click();
+  const normalReview = page.getByRole("dialog", { name: "Install alpha", exact: true });
+  await expect(normalReview.getByRole("list", { name: "Skills to install" })).toContainText("alpha");
+  await expect(normalReview.getByRole("list", { name: "Skills to install" })).not.toContainText("beta");
+  await normalReview.getByRole("button", { name: "Back to skill selection" }).click();
+  await expect(alpha).toBeChecked();
+  await expect(beta).not.toBeChecked();
+  await repositoryPicker.getByRole("button", { name: "Continue" }).click();
+  await normalReview.getByRole("checkbox", { name: /Codex/ }).check();
+  await normalReview.getByRole("button", { name: "Confirm install" }).click();
+  await page.getByRole("dialog", { name: "Installed", exact: true }).getByRole("button", { name: "Done" }).click();
+  const reviewedSkills = await page.evaluate(() => (window as unknown as {
+    traffic: Array<{ name?: string; payload?: { skills?: unknown[] } }>;
+  }).traffic.findLast(({ name }) => name === "reviewInstall")?.payload?.skills);
+  expect(reviewedSkills).toEqual([{ name: "alpha", sourceId: "fixture/featured", source: "https://github.com/fixture/featured.git" }]);
+  await expect(featuredInstall).toBeFocused();
+
+  const emptyInstall = page.getByRole("button", { name: "Install Empty repository", exact: true });
+  await emptyInstall.click();
+  const emptyPicker = page.getByRole("dialog", { name: "Install from fixture/empty", exact: true });
+  await expect(emptyPicker.getByText("No installable skills found")).toBeVisible();
+  await expect(emptyPicker.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(emptyInstall).toBeFocused();
+
+  await page.getByRole("button", { name: "Install Conflicting repository", exact: true }).click();
+  const conflictPicker = page.getByRole("dialog", { name: "Install from fixture/conflicts", exact: true });
+  const continueConflicts = conflictPicker.getByRole("button", { name: "Continue" });
+  await conflictPicker.getByRole("checkbox", { name: "dash name", exact: true }).uncheck();
+  await conflictPicker.getByRole("checkbox", { name: "Widget", exact: true }).uncheck();
+  await expect(continueConflicts).toBeDisabled();
+  await conflictPicker.getByRole("checkbox", { name: "widget", exact: true }).uncheck();
+  await expect(continueConflicts).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 360, height: 640 });
+  const largeInstall = page.getByRole("button", { name: "Install Large repository", exact: true });
+  await largeInstall.click();
+  const largePicker = page.getByRole("dialog", { name: "Install from fixture/large", exact: true });
+  await expect(largePicker.getByRole("status")).toContainText("51 selected");
+  await expect(largePicker.getByRole("checkbox", { name: "extra-51", exact: true })).toBeChecked();
+  await expect(largePicker.getByRole("button", { name: "Continue" })).toBeDisabled();
+  for (const [width, height] of [[900, 420], [720, 380]]) {
+    await page.setViewportSize({ width, height });
+    await expect(largePicker.getByRole("button", { name: "Continue" })).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 360, height: 640 });
+  await largePicker.getByRole("checkbox", { name: "extra-51", exact: true }).uncheck();
+  await expect(largePicker.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await expect(largePicker.getByRole("button", { name: "Continue" })).toBeInViewport({ ratio: 1 });
+  await capture("recommendations-repository-picker-narrow");
+  await page.keyboard.press("Escape");
+  await expect(largeInstall).toBeFocused();
+
+  await page.evaluate(() => {
+    (window as unknown as { recommendationRefresh: { hold: boolean } }).recommendationRefresh.hold = true;
+  });
+  await page.getByRole("tab", { name: "Discover" }).click();
+  await page.getByRole("tab", { name: "Recommendations" }).click();
+  await expect.poll(() => page.evaluate(() =>
+    !!(window as unknown as { recommendationRefresh: { complete?: () => void } }).recommendationRefresh.complete)).toBe(true);
+  await featuredInstall.focus();
+  await page.evaluate(() => {
+    (window as unknown as { recommendationRefresh: { complete(): void } }).recommendationRefresh.complete();
+  });
+  await expect(featuredInstall).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recommendations", exact: true })).toBeFocused();
 
   await page.getByRole("tab", { name: "Discover" }).click();
   await page.setViewportSize({ width: 720, height: 724 });
@@ -665,6 +790,12 @@ try {
   await page.setViewportSize({ width: 1280, height: 1300 });
   await catalogSearch.fill("many-skills-fixture");
   await expect(page.getByRole("heading", { name: "35 results" })).toBeVisible();
+  await expect(results.getByText("Loading GitHub stars", { exact: true }).last()).toBeAttached();
+  const documentScroll = await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+    return window.scrollY;
+  });
+  expect(documentScroll, "pending stars in offscreen results do not extend the document").toBeLessThanOrEqual(1);
   await results.getByRole("checkbox", { name: "Select impeccable for installation" }).check();
   for (const [width, height] of [[1280, 1300], [1200, 520], [720, 380], [360, 420]]) {
     await page.setViewportSize({ width, height });

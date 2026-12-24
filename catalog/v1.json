@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "sections": [
+    {
+      "id": "featured-repositories",
+      "kind": "repositories",
+      "title": "Skill repositories",
+      "entries": [
+        {
+          "id": "emil-kowalski",
+          "kind": "repository",
+          "title": "Emil Kowalski’s skills",
+          "description": "Review interfaces, refine interaction details, and improve UI animations.",
+          "repository": "emilkowalski/skills"
+        },
+        {
+          "id": "superpowers",
+          "kind": "repository",
+          "title": "Superpowers",
+          "description": "Plan changes, debug failures, and verify software with structured engineering workflows.",
+          "repository": "obra/superpowers"
+        },
+        {
+          "id": "matt-pocock",
+          "kind": "repository",
+          "title": "Matt Pocock’s skills",
+          "description": "Turn product ideas into issues, plan implementation, and work through TypeScript and AI-assisted development tasks.",
+          "repository": "mattpocock/skills"
+        },
+        {
+          "id": "anthropic",
+          "kind": "repository",
+          "title": "Anthropic’s skills",
+          "description": "Work with documents, slides, spreadsheets, and other examples of Agent Skills.",
+          "repository": "anthropics/skills"
+        },
+        {
+          "id": "addy-osmani",
+          "kind": "repository",
+          "title": "Addy Osmani’s agent skills",
+          "description": "Plan, build, review, test, and ship software with reusable engineering practices.",
+          "repository": "addyosmani/agent-skills"
+        },
+        {
+          "id": "vercel",
+          "kind": "repository",
+          "title": "Vercel’s agent skills",
+          "description": "Review React code and apply frontend composition, performance, and interface guidelines.",
+          "repository": "vercel-labs/agent-skills"
+        },
+        {
+          "id": "openai",
+          "kind": "repository",
+          "title": "OpenAI’s skills",
+          "description": "Explore Codex skills for development workflows and integrations.",
+          "repository": "openai/skills"
+        }
+      ]
+    }
+  ]
+}

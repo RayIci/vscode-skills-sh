@@ -1,10 +1,8 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import * as vscode from "vscode";
-import recommendations from "../data/recommendations.json";
 import type { InstalledSkill, Scope, SkillRef } from "../shared/contracts";
 import { record, type RequestName } from "../shared/protocol";
-import { parseRecommendations } from "../shared/recommendations";
 import { MAX_INSTALL_SKILLS } from "../shared/skill-identity";
 import { CatalogClient } from "./catalog";
 import { createSkillsRunner } from "./cli/runner";
@@ -13,6 +11,7 @@ import { Collections } from "./collections";
 import { Operations, type UpdatePreviewContent } from "./operations";
 import type { PanelActions } from "./panel";
 import type { OpenPreviewDocument } from "./preview-documents";
+import { RecommendationsCatalog } from "./recommendations";
 import {
   listInstalledFiles, parseRepositorySource, PreviewManager, readInstalledFile, readSkillSummary, resolveInstalledFile,
 } from "./preview";
@@ -144,6 +143,7 @@ export function createPanelActions(
     return localFolder(folderUri);
   } });
   const saved = new SavedStore(context.globalState);
+  const recommendations = new RecommendationsCatalog(context.globalState);
   const previews = new PreviewManager();
   const operations = new Operations({
     cli,
@@ -335,7 +335,7 @@ export function createPanelActions(
         case "retryItem":
           return collections.retryCollectionItem(id(input.id), text(input.itemId, 4_000), id(input.reviewId), input.acceptReplacements === true);
         case "recommendations":
-          return parseRecommendations(recommendations);
+          return input.refresh === true ? recommendations.refresh() : recommendations.read();
         case "copy": {
           if (typeof input.text !== "string" || !input.text || input.text.length > 16_384 || input.text.includes("\0")) {
             throw new Error("The command could not be copied.");

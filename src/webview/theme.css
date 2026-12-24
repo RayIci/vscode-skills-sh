@@ -311,6 +311,8 @@ small, .quiet { color: var(--subtle); }
 .recommendation-row { min-height: 91px; padding-inline: 0; }
 .recommendation-row .row-primary strong { font-size: 1.1rem; }
 .recommendation-row .row-primary small { margin-top: 4px; max-width: 66ch; }
+.recommended-repository { flex-wrap: nowrap; }
+.recommended-repository p { margin-top: 4px; }
 .recommendation-row > .quiet { min-width: 72px; }
 .quiet-empty { display: grid; gap: 14px; justify-items: start; max-width: 660px; margin-top: 45px; }
 .quiet-empty [data-slot="empty"] { align-items: start; padding: 0; text-align: start; }

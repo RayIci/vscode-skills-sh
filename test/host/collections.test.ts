@@ -37,6 +37,27 @@ test("persists favorites, repository bookmarks, and collections across store ins
   expect(store.readSaved().collections[0]?.name).toBe("Development");
 });
 
+test("registers the existing Saved key and preserves multiple collections across sync", async () => {
+  const { enableSavedSync, SavedStore } = await import("../../src/host/saved");
+  const work = storage();
+  const personal = storage();
+  const workStore = new SavedStore(work);
+  const personalStore = new SavedStore(personal);
+  const before = await workStore.applySavedAction({ type: "collection.create", name: "Work", entries: [{ kind: "skill", skill }] });
+  let syncKeys: readonly string[] = [];
+  enableSavedSync({ setKeysForSync(keys) { syncKeys = keys; } });
+  expect(syncKeys).toEqual(["skillsManager.saved"]);
+
+  for (const key of syncKeys) await personal.update(key, work.get(key));
+  expect(personalStore.readSaved().collections).toEqual(before.collections);
+  const { collections } = await personalStore.applySavedAction({
+    type: "collection.create", name: "Personal", entries: [{ kind: "repository", repository: other }],
+  });
+  for (const key of syncKeys) await work.update(key, personal.get(key));
+  expect(workStore.readSaved().collections).toEqual(collections);
+  expect(collections.map(({ name }) => name)).toEqual(["Work", "Personal"]);
+});
+
 test("creates and edits collection membership with its name in a single write", async () => {
   const { SavedStore } = await import("../../src/host/saved");
   const state = storage();

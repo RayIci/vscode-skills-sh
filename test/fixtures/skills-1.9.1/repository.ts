@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export async function createSkillRepositoryFixture() {
+export async function createSkillRepositoryFixture(contents: "skills" | "empty" | "invalid" = "skills") {
   const root = await mkdtemp(join(tmpdir(), "skills CLI fixture "));
   const profile = join(root, "profile");
   const workspace = join(root, "project");
@@ -60,14 +60,20 @@ export async function createSkillRepositoryFixture() {
     git(["init", "--quiet", "--initial-branch=main"]);
     git(["init", "--quiet"], workspace);
     git(["init", "--quiet"], otherWorkspace);
-    await Promise.all([writeSkill("cli-fixture", 1), writeSkill("companion", 1)]);
-    await mkdir(join(repository, ".claude-plugin"));
-    await writeFile(join(repository, ".claude-plugin", "plugin.json"), JSON.stringify({
-      name: "example-plugin",
-      skills: ["./skills/companion"],
-    }));
+    if (contents === "skills") {
+      await Promise.all([writeSkill("cli-fixture", 1), writeSkill("companion", 1)]);
+      await mkdir(join(repository, ".claude-plugin"));
+      await writeFile(join(repository, ".claude-plugin", "plugin.json"), JSON.stringify({
+        name: "example-plugin",
+        skills: ["./skills/companion"],
+      }));
+    } else if (contents === "invalid") {
+      const directory = join(repository, "skills", "invalid");
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, "SKILL.md"), "---\nname: invalid\n---\n\n# Missing description\n");
+    }
     git(["add", "."]);
-    git(["commit", "--quiet", "-m", "Original skills"]);
+    git(["commit", "--quiet", "--allow-empty", "-m", "Original skills"]);
     git(["clone", "--quiet", "--bare", pathToFileURL(repository).href, remote]);
   } catch (error) {
     await rm(root, { recursive: true, force: true });

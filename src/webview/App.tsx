@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { InstalledSkill, InstallOutcome, Scope } from "../shared/contracts";
 import { isTab, tabs, type FolderInfo, type Tab, type ThemeMode } from "../shared/protocol";
+import type { RepositoryRecommendation } from "../shared/recommendations";
 import { initialView, onState, persistView, send } from "./bridge";
 import { Button } from "./components/ui/button";
 import {
@@ -25,6 +26,7 @@ const themeLabels: Record<ThemeMode, string> = {
 type DiscoverOrigin = { tab: Exclude<Tab, "discover">; control: HTMLElement | null; scroll: number };
 type InstallSession = {
   skills: SkillSelection[];
+  repository?: RepositoryRecommendation;
   trigger: HTMLElement | null;
   onOutcomes?(outcomes: InstallOutcome[]): void;
   fallbackFocus?(): HTMLElement | null;
@@ -208,10 +210,16 @@ export function App() {
         </TabsContent>
         <TabsContent value="recommendations" keepMounted>
           <Recommendations active={view.tab === "recommendations"} onCatalog={openSkill}
-            onDiscover={() => openDiscover("catalog")} />
+            onDiscover={() => openDiscover("catalog")} onInstallRepository={(repository, trigger) => {
+              setInstallation({
+                skills: [], repository, trigger,
+                fallbackFocus: () => document.querySelector<HTMLElement>(`[data-repository-id="${CSS.escape(repository.id)}"]`)
+                  ?? document.getElementById("recommendations-title"),
+              });
+            }} />
         </TabsContent>
       </Tabs>
-      {installation && <InstallReview skills={installation.skills} folders={folders} folder={folder} trusted={trusted}
+      {installation && <InstallReview skills={installation.skills} repository={installation.repository} folders={folders} folder={folder} trusted={trusted}
         onClose={closeInstall} onInstalled={(outcomes) => {
           installation.onOutcomes?.(outcomes);
           invalidateInventory();

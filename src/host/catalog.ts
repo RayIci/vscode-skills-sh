@@ -156,7 +156,7 @@ function parseAudits(value: unknown, skillName: string, catalogUrl: string): Pub
   return audits.length > 0 ? audits : null;
 }
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readCatalogJson(response: Response): Promise<unknown> {
   if (!response.body) throw new CatalogRequestError("invalid-response");
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -340,7 +340,7 @@ export class CatalogClient {
           || (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0");
         throw new CatalogRequestError(limited ? "rate-limited" : "network");
       }
-      const data = await readJson(response);
+      const data = await readCatalogJson(response);
       combined.throwIfAborted();
       return data;
     } catch (error) {

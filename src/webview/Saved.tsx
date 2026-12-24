@@ -67,6 +67,15 @@ export function Saved({ active, folder, folders, trusted, onCatalog, onInstalled
     return () => controller.abort();
   }, [active, reload]);
 
+  useEffect(() => {
+    if (!active || mode || batch) return;
+    function refreshAfterFocus() {
+      if (!saving.current && !document.hidden) setReload((value) => value + 1);
+    }
+    window.addEventListener("focus", refreshAfterFocus);
+    return () => window.removeEventListener("focus", refreshAfterFocus);
+  }, [active, mode, batch]);
+
   async function save(action: SavedAction) {
     if (saving.current) return;
     pendingRead.current?.abort();

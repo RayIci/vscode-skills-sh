@@ -36,6 +36,10 @@ interface SavedStorage {
 const storageKey = "skillsManager.saved";
 const pendingWrites = new WeakMap<SavedStorage, Promise<unknown>>();
 
+export function enableSavedSync(storage: { setKeysForSync(keys: readonly string[]): void }) {
+  storage.setKeysForSync([storageKey]);
+}
+
 export function savedSkillId(skill: SkillRef): string {
   return JSON.stringify([skill.sourceId, skill.ref ?? null, skill.name]);
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Fixed blank scrolling below Discover while offscreen skill rows are loading GitHub star counts.
+- Added live repository recommendations. Pick which skills to install before choosing the destination and agents.
+- Saved favorites, repository bookmarks, and named collections now participate in VS Code Settings Sync.
+
 ## 0.2.1
 
 - Fixed skill installation and repository browsing on Windows when the bundled Skills CLI uses its fallback terminal symbols.

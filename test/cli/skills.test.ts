@@ -74,6 +74,15 @@ test("parses the Windows CLI listing from a non-interactive extension host", () 
   });
 });
 
+test.each(["empty", "invalid"] as const)("returns an empty listing for a repository with %s skills", async (contents) => {
+  const empty = await createSkillRepositoryFixture(contents);
+  try {
+    expect(await adapter(empty.env).listRepository(empty.source, { cwd: empty.workspace })).toEqual({ skills: [], plugins: [] });
+  } finally {
+    await empty.dispose();
+  }
+});
+
 test("installs through the bundled CLI and handles installed and skipped JSON independently from progress", async () => {
   const cli = adapter();
   const result = await cli.add({

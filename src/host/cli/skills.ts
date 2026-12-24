@@ -293,7 +293,13 @@ export function createSkillsCli({ runner, resolveWorkspace, globalCwd = runner.h
     async listRepository(source: string, options: CommandOptions = {}) {
       sourceArgument(source);
       const result = await runner.runSkills(["add", source, "--list"], { cwd: globalCwd, ...options });
-      if (result.exitCode !== 0) throw new Error(readableDiagnostic(result) || "The Skills CLI could not list this repository.");
+      if (result.exitCode !== 0) {
+        const noValidSkills = /^(?:[└—] +)?\[SKILLS_NO_VALID_SKILLS\] No valid skills found\./m;
+        if (result.exitCode === 1 && noValidSkills.test(cleanTerminalOutput(result.stdout))) {
+          return { skills: [], plugins: [] };
+        }
+        throw new Error(readableDiagnostic(result) || "The Skills CLI could not list this repository.");
+      }
       return parseRepositoryListing(result.stdout);
     },
     async listInstalled(scope: Scope, signal?: AbortSignal) {
