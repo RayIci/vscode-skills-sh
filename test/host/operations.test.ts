@@ -277,7 +277,7 @@ test("same canonical lock serializes separate processes while another root stays
   const alias = join(root, "alias");
   await symlink(project, alias, "junction");
   const path = join(project, "skills-lock.json");
-  const modulePath = new URL("../../src/host/mutation-lock.ts", import.meta.url).pathname;
+  const modulePath = fileURLToPath(new URL("../../src/host/mutation-lock.ts", import.meta.url));
   const worker = `
     import { withMutationLock } from ${JSON.stringify(modulePath)};
     await withMutationLock(process.argv[1], process.argv[2], async () => {
@@ -308,7 +308,7 @@ test("a process exiting while it owns a lock releases the scope for a later oper
   const { withMutationLock } = await import("../../src/host/mutation-lock");
   const state = join(root, "mutex");
   const path = join(root, "home", "skills-lock.json");
-  const modulePath = new URL("../../src/host/mutation-lock.ts", import.meta.url).pathname;
+  const modulePath = fileURLToPath(new URL("../../src/host/mutation-lock.ts", import.meta.url));
   const worker = `
     import { withMutationLock } from ${JSON.stringify(modulePath)};
     await withMutationLock(process.argv[1], process.argv[2], async () => process.exit(8));

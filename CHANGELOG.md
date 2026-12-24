@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed skill installation and repository browsing on Windows when the bundled Skills CLI uses its fallback terminal symbols.
+
 ## 0.2.0
 
 - Select skills across Discover searches and repository results, then install them together with a shared destination and agent set.

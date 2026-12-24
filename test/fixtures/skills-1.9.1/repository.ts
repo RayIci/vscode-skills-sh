@@ -19,6 +19,7 @@ export async function createSkillRepositoryFixture() {
     AI_AGENT: "codex",
     HOME: profile,
     USERPROFILE: profile,
+    APPDATA: join(profile, "AppData", "Roaming"),
     TMPDIR: temporaryFiles,
     TMP: temporaryFiles,
     TEMP: temporaryFiles,

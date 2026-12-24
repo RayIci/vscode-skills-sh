@@ -107,22 +107,23 @@ export function parseInventory(
 
 export function parseRepositoryListing(output: string): RepositoryListing {
   const lines = cleanTerminalOutput(output).split("\n");
-  const start = lines.findIndex((line) => line.trim() === "◇  Available Skills");
-  const end = lines.findIndex((line, index) => index > start && line.trim() === "└  Use --skill <name> to install specific skills");
+  // The bundled CLI uses alternate guide symbols on some Windows hosts.
+  const start = lines.findIndex((line) => /^[◇o]  Available Skills$/.test(line.trim()));
+  const end = lines.findIndex((line, index) => index > start && /^[└—]  Use --skill <name> to install specific skills$/.test(line.trim()));
   const result: RepositoryListing = { skills: [], plugins: [] };
   if (start < 0 || end < 0) throw new Error("The Skills CLI returned an incomplete repository listing.");
 
   let pluginName: string | undefined;
   let skill: RepositoryListing["skills"][number] | undefined;
   for (const line of lines.slice(start + 1, end)) {
-    const name = /^│    (\S.*)$/.exec(line)?.[1]?.trim();
-    const description = /^│      (.*)$/.exec(line)?.[1]?.trim();
+    const name = /^[│|]    (\S.*)$/.exec(line)?.[1]?.trim();
+    const description = /^[│|]      (.*)$/.exec(line)?.[1]?.trim();
     if (name) {
       skill = { name, description: "", ...(pluginName ? { pluginName } : {}) };
       result.skills.push(skill);
     } else if (skill && description) {
       skill.description += skill.description ? `\n${description}` : description;
-    } else if (line.trim() && !line.startsWith("│")) {
+    } else if (line.trim() && !/^[│|]/.test(line)) {
       const label = line.trim();
       pluginName = label === "General" ? undefined : label;
       if (pluginName) result.plugins.push({ name: pluginName, description: "" });

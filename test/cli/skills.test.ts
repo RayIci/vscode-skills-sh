@@ -49,6 +49,31 @@ test("enumerates exact skill selectors and rendered plugin titles without writin
   await expect(access(join(fixture.profile, ".agents/.skill-lock.json"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+test("parses the Windows CLI listing from a non-interactive extension host", () => {
+  const listing = [
+    "|",
+    "\x1b[32mo\x1b[0m  Available Skills",
+    "Example Plugin",
+    "|",
+    "|    companion",
+    "|      Explore Unicode characters like │ and ◇",
+    "",
+    "General",
+    "|",
+    "|    cli-fixture",
+    "|      Test skill for the Skills CLI",
+    "|",
+    "—  Use --skill <name> to install specific skills",
+  ].join("\r\n");
+  expect(parseRepositoryListing(listing)).toEqual({
+    skills: [
+      { name: "companion", description: "Explore Unicode characters like │ and ◇", pluginName: "Example Plugin" },
+      { name: "cli-fixture", description: "Test skill for the Skills CLI" },
+    ],
+    plugins: [{ name: "Example Plugin", description: "" }],
+  });
+});
+
 test("installs through the bundled CLI and handles installed and skipped JSON independently from progress", async () => {
   const cli = adapter();
   const result = await cli.add({

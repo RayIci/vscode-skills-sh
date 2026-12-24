@@ -2,7 +2,7 @@
   "name": "vscode-skills-sh",
   "displayName": "Skills Manager by RayIci",
   "description": "Browse Skills.sh, inspect skill files and audits, and manage workspace or global agent skills in VS Code.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "RayIci",
   "icon": "media/marketplace-icon.png",
   "galleryBanner": {
@@ -79,8 +79,8 @@
   },
   "scripts": {
     "build:host": "bun build src/extension.ts --target=node --format=cjs --external vscode --outdir=dist --entry-naming=extension.cjs",
-    "build": "bun run build:host && bunx --no-install vite build",
-    "build:debug": "bun run build:host --sourcemap=linked && bunx --no-install vite build --sourcemap",
+    "build": "bun run build:host && bun x --no-install vite build",
+    "build:debug": "bun run build:host --sourcemap=linked && bun x --no-install vite build --sourcemap",
     "dev": "vite --host 127.0.0.1",
     "test": "bun test test/webview test/cli test/host",
     "typecheck": "tsc --noEmit",
